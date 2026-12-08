@@ -42,7 +42,6 @@
       etag: '',
       sourceText: '',
     };
-    let menu;
     let refreshing = false;
     let layoutFrame = 0;
     // Room kept free at the bottom of the window for the reviewer's feedback bar.
@@ -127,7 +126,7 @@
     // ---- Document text and anchoring --------------------------------------
 
     const outputSelector = '.cell-output, .cell-output-display, .cell-output-stdout, .cell-output-stderr, .code-output';
-    const uiSelector = '#collab-comments-tray, #collab-comments-config, #collab-comments-note, #collab-comments-feedback-bar, .collab-comments-selection-tools';
+    const uiSelector = '#collab-comments-tray, #collab-comments-config, #collab-comments-note, #collab-comments-feedback-bar, #collab-comments-message, .collab-comments-selection-tools';
 
     const isDocumentText = node => {
       const parent = node.parentElement;
@@ -276,6 +275,56 @@
       return mapped ? { kind: 'valid', value } : { kind: 'invalid' };
     };
 
+    // ---- In-page messages and confirmations --------------------------------
+
+    // Show a short message. While a comment dialog is open it goes inside the
+    // dialog (the page behind is covered); otherwise it is a dismissible note
+    // at the bottom of the window that screen readers announce.
+    let messageTimer = 0;
+    const notify = message => {
+      const dialog = document.querySelector('dialog.collab-comments-modal[open]');
+      if (dialog) {
+        dialog.querySelector('.collab-comments-modal-error')?.remove();
+        const error = text('p', message, 'collab-comments-modal-error');
+        error.setAttribute('role', 'alert');
+        dialog.querySelector('.collab-comments-modal-footer').before(error);
+        return;
+      }
+      document.getElementById('collab-comments-message')?.remove();
+      const box = document.createElement('div');
+      box.id = 'collab-comments-message';
+      box.setAttribute('role', 'status');
+      box.append(text('span', message));
+      const close = button('Dismiss', () => box.remove(), 'collab-comments-note-close');
+      close.setAttribute('aria-label', 'Dismiss this message');
+      box.append(close);
+      document.body.append(box);
+      window.clearTimeout(messageTimer);
+      messageTimer = window.setTimeout(() => box.remove(), 8000);
+    };
+
+    // Ask before a destructive action; resolves to true when confirmed.
+    const confirmAction = (message, confirmLabel) => new Promise(resolve => {
+      const box = document.createElement('dialog');
+      box.className = 'collab-comments-modal collab-comments-confirm';
+      let confirmed = false;
+      const footer = document.createElement('div');
+      footer.className = 'collab-comments-modal-footer';
+      const cancel = button('Cancel', () => box.close(), 'ghost');
+      footer.append(cancel, button(confirmLabel, () => {
+        confirmed = true;
+        box.close();
+      }, 'danger'));
+      box.append(text('p', message), footer);
+      box.addEventListener('close', () => {
+        box.remove();
+        resolve(confirmed);
+      });
+      document.body.append(box);
+      box.showModal();
+      cancel.focus();
+    });
+
     // ---- Live preview: actions sent to VS Code -----------------------------
 
     // Send an action; resolves to true when VS Code accepted it.
@@ -292,11 +341,11 @@
           const inputFile = bridge.filePath;
           bridge = undefined;
           await bootstrap(inputFile);
-          window.alert('Preview access was renewed. Please repeat the action.');
+          notify('Preview access was renewed. Please repeat the action.');
           return false;
         }
         if (!response.ok) {
-          window.alert(result.error || 'Preview comment action was rejected.');
+          notify(result.error || 'Preview comment action was rejected.');
           return false;
         }
         if (result.comments) {
@@ -305,7 +354,7 @@
         }
         return true;
       } catch {
-        window.alert('Preview bridge is unavailable. Refresh after VS Code reconnects.');
+        notify('Preview bridge is unavailable. Refresh after VS Code reconnects.');
         return false;
       }
     };
@@ -346,14 +395,14 @@
       body.rows = 4;
       const submit = async () => {
         if (!author.value.trim() || !body.value.trim()) return;
-        await call({
+        const added = await call({
           type: 'add',
           sourceHash: state.sourceHash,
           selection: selected,
           author: author.value.trim(),
           text: body.value.trim(),
         });
-        box.close();
+        if (added) box.close();
       };
       const footer = document.createElement('div');
       footer.className = 'collab-comments-modal-footer';
@@ -382,13 +431,17 @@
           resolved: !comment.resolved,
         })),
         button('Go to source', () => call({ type: 'navigate', threadId: comment.id })),
-        button('Delete thread', () => {
-          if (window.confirm('Delete this comment thread?')) call({ type: 'delete-thread', threadId: comment.id });
+        button('Delete thread', async () => {
+          if (await confirmAction('Delete this comment thread and its replies?', 'Delete')) {
+            call({ type: 'delete-thread', threadId: comment.id });
+          }
         }, 'danger'),
       );
       if ((comment.trackedChanges || []).length > 1) {
-        actions.append(button('Merge changes', () => {
-          if (window.confirm('Merge consecutive tracked changes?')) call({ type: 'merge-tracked-changes', threadId: comment.id });
+        actions.append(button('Merge changes', async () => {
+          if (await confirmAction('Merge consecutive tracked changes?', 'Merge')) {
+            call({ type: 'merge-tracked-changes', threadId: comment.id });
+          }
         }));
       }
       const replyRow = document.createElement('div');
@@ -419,8 +472,10 @@
       card.append(actions, replyRow);
       for (const [index, item] of (comment.replies || []).entries()) {
         const entry = repliesBox?.children[index];
-        entry?.append(button('Delete', () => {
-          if (window.confirm('Delete this reply?')) call({ type: 'delete-reply', threadId: comment.id, replyId: item.id });
+        entry?.append(button('Delete', async () => {
+          if (await confirmAction('Delete this reply?', 'Delete')) {
+            call({ type: 'delete-reply', threadId: comment.id, replyId: item.id });
+          }
         }, 'collab-comments-link danger'));
       }
     };
@@ -723,24 +778,38 @@
       selectionTools = undefined;
     };
 
+    // A small toolbar under a selection, in live preview and reviewer mode.
     const showSelectionTools = () => {
       hideSelectionTools();
+      if (!reviewing && !live()) return;
       const result = selectedContext();
-      if (result.kind !== 'valid') return;
+      if (result.kind === 'none') return;
+      // Reviewers have nothing to fix about a selection that cannot be
+      // commented on; in live preview the author is told why.
+      if (result.kind === 'invalid' && !live()) return;
       const rect = window.getSelection().getRangeAt(0).getBoundingClientRect();
       const selected = result.value;
       selectionTools = document.createElement('div');
       selectionTools.className = 'collab-comments-selection-tools';
-      selectionTools.append(
-        button('Comment', () => {
+      if (result.kind === 'invalid') {
+        selectionTools.append(text('span', 'This selection cannot be matched to saved QMD text.', 'collab-comments-selection-note'));
+      } else if (live()) {
+        selectionTools.append(button('Comment', () => {
           hideSelectionTools();
-          feedbackModal('comment', selected);
-        }),
-        button('Suggest a change', () => {
-          hideSelectionTools();
-          feedbackModal('suggestion', selected);
-        }),
-      );
+          modal(selected);
+        }));
+      } else {
+        selectionTools.append(
+          button('Comment', () => {
+            hideSelectionTools();
+            feedbackModal('comment', selected);
+          }),
+          button('Suggest a change', () => {
+            hideSelectionTools();
+            feedbackModal('suggestion', selected);
+          }),
+        );
+      }
       selectionTools.style.cssText = `left:${Math.max(8, rect.left + window.scrollX)}px;top:${rect.bottom + window.scrollY + 6}px`;
       selectionTools.addEventListener('mousedown', event => event.preventDefault());
       document.body.append(selectionTools);
@@ -946,25 +1015,6 @@
 
     // ---- Event wiring ------------------------------------------------------
 
-    const openContextMenu = event => {
-      if (!live()) return;
-      const result = selectedContext();
-      if (result.kind === 'none') return;
-      if (result.kind === 'invalid') {
-        window.alert('That selection cannot be mapped to saved QMD text.');
-        return;
-      }
-      event.preventDefault();
-      menu?.remove();
-      menu = button('Add comment', () => {
-        menu.remove();
-        modal(result.value);
-      });
-      menu.className = 'collab-comments-menu';
-      menu.style.cssText = `left:${event.clientX}px;top:${event.clientY}px`;
-      document.body.append(menu);
-    };
-
     // Clicking inside highlighted text reveals that comment's card.
     const revealClickedComment = event => {
       const caret = caretAt(event.clientX, event.clientY);
@@ -981,20 +1031,18 @@
       }
     };
 
-    root.addEventListener('contextmenu', openContextMenu);
-    document.addEventListener('click', () => menu?.remove());
     document.addEventListener('click', revealClickedComment);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) refresh();
     });
+    root.addEventListener('mouseup', () => window.setTimeout(showSelectionTools, 0));
+    root.addEventListener('keyup', event => {
+      if (event.shiftKey) showSelectionTools();
+    });
+    document.addEventListener('mousedown', event => {
+      if (!event.target.closest?.('.collab-comments-selection-tools')) hideSelectionTools();
+    });
     if (reviewing) {
-      root.addEventListener('mouseup', () => window.setTimeout(showSelectionTools, 0));
-      root.addEventListener('keyup', event => {
-        if (event.shiftKey) showSelectionTools();
-      });
-      document.addEventListener('mousedown', event => {
-        if (!event.target.closest?.('.collab-comments-selection-tools')) hideSelectionTools();
-      });
       window.addEventListener('beforeunload', event => {
         if (feedback.items.length && !feedback.downloaded) {
           event.preventDefault();

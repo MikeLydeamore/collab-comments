@@ -111,13 +111,39 @@ async function open(browser, comments) {
   return { page, bridge, errors, dialogs };
 }
 
+// Select the first occurrence of `needle` in the document's text and release
+// the mouse, as a reader would.
+async function select(page, needle) {
+  const found = await page.evaluate(value => {
+    const root = document.querySelector('main, article, #quarto-document-content') || document.body;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.parentElement.closest('script, style')) continue;
+      const index = node.nodeValue.indexOf(value);
+      if (index >= 0) {
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + value.length);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        root.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+        return true;
+      }
+    }
+    return null;
+  }, needle);
+  if (!found) throw new Error(`text not found: ${needle}`);
+}
+
 const replyInput = (page, id) => page.locator(`[data-comment-id="${id}"] .collab-comments-reply-row input`);
 
 const checks = {
   // A half-typed reply survives the tray being rebuilt by a state poll and by
   // a resize, keeping focus and caret; sending clears it, a refusal keeps it.
   async replyDrafts(browser, comments) {
-    const { page, bridge, errors } = await open(browser, comments);
+    const { page, bridge, errors, dialogs } = await open(browser, comments);
     const id = comments[0].id;
     await replyInput(page, id).click();
     await page.keyboard.type('Half-typed reply');
@@ -140,6 +166,63 @@ const checks = {
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
     assert.equal(await replyInput(page, id).inputValue(), 'Refused reply');
+    assert.deepEqual(dialogs, []);
+    assert.deepEqual(errors, []);
+    await page.close();
+  },
+
+  // Live preview uses the same selection toolbar as reviewer mode, and talks to
+  // the author in the page rather than with the browser's own dialogs.
+  async selectionToolbar(browser, comments) {
+    const { page, bridge, errors, dialogs } = await open(browser, comments);
+    await select(page, 'second paragraph');
+    const tools = page.locator('.collab-comments-selection-tools button');
+    assert.deepEqual(await tools.allTextContents(), ['Comment']);
+    await tools.click();
+    assert.equal(await page.textContent('dialog blockquote'), 'second paragraph');
+    // A refused comment keeps the dialog, its text, and says why inside it.
+    bridge.reject = true;
+    await page.fill('dialog textarea', 'Needs a citation.');
+    await page.click('dialog .collab-comments-modal-footer button:text-is("Comment")');
+    await page.waitForSelector('dialog .collab-comments-modal-error');
+    assert.equal(await page.textContent('dialog .collab-comments-modal-error'), 'The QMD changed.');
+    assert.equal(await page.inputValue('dialog textarea'), 'Needs a citation.');
+    bridge.reject = false;
+    await page.click('dialog .collab-comments-modal-footer button:text-is("Comment")');
+    await page.waitForSelector('dialog', { state: 'detached' });
+    const added = bridge.actions.at(-1);
+    assert.equal(added.type, 'add');
+    assert.equal(added.selection.text, 'second paragraph');
+    assert.equal(added.text, 'Needs a citation.');
+    assert.equal(added.author, 'Dana Dev');
+    await page.waitForSelector(`[data-comment-id="${bridge.state.comments.at(-1).id}"]`);
+
+    // A selection that is not in the saved QMD is explained, not offered.
+    bridge.state.sourceText = 'Saved text that differs from the page.';
+    bridge.bump();
+    await page.waitForTimeout(2600);
+    await select(page, 'first paragraph');
+    assert.equal(await tools.count(), 0);
+    assert.match(await page.textContent('.collab-comments-selection-tools'), /cannot be matched/);
+
+    // Deleting asks first, in the page; cancelling sends nothing.
+    const before = bridge.actions.length;
+    const deleteButton = page.locator(`[data-comment-id="${comments[0].id}"] button:text-is("Delete thread")`);
+    await deleteButton.click();
+    await page.click('dialog.collab-comments-confirm button:text-is("Cancel")');
+    assert.equal(bridge.actions.length, before);
+    await deleteButton.click();
+    await page.click('dialog.collab-comments-confirm button:text-is("Delete")');
+    await page.waitForSelector(`[data-comment-id="${comments[0].id}"]`, { state: 'detached' });
+    assert.equal(bridge.actions.at(-1).type, 'delete-thread');
+
+    // A refused action outside a dialog is reported in the page.
+    bridge.reject = true;
+    await page.click(`[data-comment-id="${comments[1].id}"] button:text-is("Resolve")`);
+    await page.waitForSelector('#collab-comments-message');
+    assert.match(await page.textContent('#collab-comments-message'), /The QMD changed\./);
+
+    assert.deepEqual(dialogs, []);
     assert.deepEqual(errors, []);
     await page.close();
   },

@@ -16,14 +16,6 @@ comments) and using it in Chrome. Items marked *from the code* were not seen in
 the browser: they need the live preview bridge, which wasn't running.
 
 
-### Add comments the same way in live preview and reviewer mode (*from the code*)
-
-In live preview the only way to add a comment is to select text and right-click,
-which replaces the browser's own menu with a one-item "Add comment" menu.
-Reviewer mode shows a small toolbar under the selection instead, which is easier
-to find. Use the selection toolbar in live preview too. While there, replace the
-`window.alert` and `window.confirm` calls in live mode with in-page messages and
-dialogs like the reviewer ones.
 
 ### Link comments and their text in both directions, including by keyboard (*from the code*)
 

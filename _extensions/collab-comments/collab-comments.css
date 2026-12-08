@@ -41,8 +41,9 @@
 .collab-comments-unplaced-note { font-size: 12px; color: #616161; margin: 0 0 .25rem; }
 .collab-comments-unplaced-list .collab-comments-card { position: static; width: auto; margin: .5rem 0; border-color: #f2d19a; background: #fffdf7; }
 
-.collab-comments-menu { position: fixed; z-index: 1002; appearance: none; background: #fff; border: 1px solid #e0e0e0; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, .14); padding: .38rem .8rem; font: inherit; font-size: 13px; color: #242424; cursor: pointer; }
-.collab-comments-menu:hover { background: #f5f5f5; }
+#collab-comments-message { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 1003; display: flex; align-items: baseline; gap: .5rem; max-width: min(32rem, calc(100vw - 2rem)); padding: .55rem .8rem; background: #242424; color: #fff; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, .2); font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
+#collab-comments-message .collab-comments-note-close { color: #9fd3ff; }
+#collab-comments-message .collab-comments-note-close:hover { background: rgba(255, 255, 255, .12); }
 
 ::highlight(collab-comments-active) { background-color: rgba(234, 179, 8, .28); }
 ::highlight(collab-comments-resolved) { background-color: rgba(128, 128, 128, .16); }
@@ -61,6 +62,10 @@
 .collab-comments-modal-footer button:not(.ghost):hover { background: #115ea3; }
 .collab-comments-modal-footer button.ghost { background: none; color: #242424; border: 1px solid #d1d1d1; }
 .collab-comments-modal-footer button.ghost:hover { background: #f5f5f5; }
+.collab-comments-modal-footer button.danger { background: #c50f1f; }
+.collab-comments-modal-footer button.danger:hover { background: #a80d1a; }
+.collab-comments-confirm p { margin: 0 0 1rem; }
+.collab-comments-modal-error { margin: 0 0 .65rem; color: #a4262c; font-size: 12.5px; }
 
 #collab-comments-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .4rem; margin: 0 0 1rem; padding: .55rem .8rem; border: 1px solid #c7e0f4; border-left: 4px solid #0f6cbd; border-radius: 6px; background: #f3f9fd; color: #242424; font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
 #collab-comments-note strong { font-weight: 600; }
@@ -75,6 +80,7 @@
 .collab-comments-selection-tools { position: absolute; z-index: 1002; display: flex; gap: .25rem; background: #fff; border: 1px solid #e0e0e0; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, .14); padding: .25rem; font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
 .collab-comments-selection-tools button { appearance: none; background: none; border: 0; border-radius: 4px; padding: .3rem .65rem; font: inherit; color: #242424; cursor: pointer; }
 .collab-comments-selection-tools button:hover { background: #f3f9fd; color: #0f6cbd; }
+.collab-comments-selection-note { padding: .3rem .5rem; color: #616161; }
 #collab-comments-feedback-bar { position: fixed; right: 1rem; bottom: 1rem; z-index: 1001; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; max-width: min(26rem, calc(100vw - 2rem)); padding: .55rem .75rem; background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, .14); font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: #242424; }
 #collab-comments-feedback-bar button { appearance: none; background: #0f6cbd; color: #fff; border: 0; border-radius: 4px; padding: .32rem .8rem; font: inherit; font-weight: 600; cursor: pointer; }
 #collab-comments-feedback-bar button:hover { background: #115ea3; }

@@ -185,7 +185,8 @@ collab-comments:
 
 When this VS Code extension is running in the first workspace folder, an HTML
 Quarto preview in that workspace discovers a short-lived, local-only bridge. Select
-rendered text in the main document, right-click, and choose **Add comment**. The
+rendered text in the main document and click **Comment** in the small toolbar that
+appears under it (the same toolbar reviewers use in a review copy). The
 preview maps the literal selection back to the saved QMD snapshot; ambiguous,
 generated, stale, or unsaved selections are rejected rather than guessed. Preview
 cards support replies, resolve/unresolve, deletion confirmations, tracked-change
