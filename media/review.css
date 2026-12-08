@@ -23,6 +23,7 @@ body { margin: 0; padding: 0; font: 13px/1.45 "Segoe UI", system-ui, -apple-syst
 .collab-comments-time, .collab-comments-source-line { font-size: 11px; opacity: .65; white-space: nowrap; }
 .collab-comments-source-line { display: block; margin-top: .4rem; font-style: italic; }
 
+.collab-comments-suggestion-label { margin: .45rem 0 0; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; opacity: .75; }
 .collab-comments-body { white-space: pre-wrap; margin: .45rem 0 0; overflow-wrap: anywhere; }
 
 .collab-comments-change { background: rgba(128, 128, 128, .12); border-radius: 5px; padding: .4rem .55rem; margin: .5rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; line-height: 1.5; }
@@ -38,6 +39,8 @@ body { margin: 0; padding: 0; font: 13px/1.45 "Segoe UI", system-ui, -apple-syst
 .collab-comments-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem; margin-top: .55rem; }
 .collab-comments-actions button, .collab-comments-link { appearance: none; background: none; border: 0; padding: .2rem .4rem; border-radius: 4px; color: var(--vscode-textLink-foreground, #0f6cbd); font-size: 12px; font-family: inherit; cursor: pointer; }
 .collab-comments-actions button:hover, .collab-comments-link:hover { background: rgba(15, 108, 189, .1); text-decoration: underline; }
+.collab-comments-actions button.primary { background: var(--vscode-button-background, #0f6cbd); color: var(--vscode-button-foreground, #fff); font-weight: 600; }
+.collab-comments-actions button.primary:hover { background: var(--vscode-button-hoverBackground, #115ea3); text-decoration: none; }
 .collab-comments-actions button.danger, .collab-comments-link.danger { color: var(--vscode-errorForeground, #a4262c); }
 .collab-comments-actions button.danger:hover, .collab-comments-link.danger:hover { background: rgba(164, 38, 44, .1); }
 

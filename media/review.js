@@ -99,7 +99,12 @@
   const buildCard = comment => {
     const card = el('section', `collab-comments-card${comment.resolved ? ' resolved' : ''}`);
     card.dataset.commentId = comment.id;
-    card.append(head(comment.author, comment.timestamp), el('p', 'collab-comments-body', comment.text));
+    card.append(head(comment.author, comment.timestamp));
+    if (comment.suggestion) {
+      card.append(el('p', 'collab-comments-suggestion-label', 'Suggested edit'), diffBlock(comment.suggestion));
+    } else {
+      card.append(el('p', 'collab-comments-body', comment.text));
+    }
 
     const repliesBox = el('div', 'collab-comments-replies');
     for (const item of activity(comment)) {
@@ -110,6 +115,9 @@
     }
 
     const actions = el('div', 'collab-comments-actions');
+    if (comment.suggestion && !comment.resolved) {
+      actions.append(actionButton('Apply', () => post({ type: 'apply-suggestion', commentId: comment.id }), 'primary'));
+    }
     actions.append(actionButton(comment.resolved ? 'Reopen' : 'Resolve',
       () => post({ type: 'resolve', commentId: comment.id, resolved: !comment.resolved })));
     actions.append(actionButton('Go to source', () => post({ type: 'navigate', commentId: comment.id })));

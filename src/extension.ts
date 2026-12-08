@@ -23,6 +23,7 @@ import {
   TrackedTextChangeData
 } from './model';
 import { CommentRepository, ReloadResult } from './repository';
+import { decideApplySuggestion } from './suggestions';
 import { extractWordSuggestions, prepareWordSuggestions, SuggestionCandidate } from './wordSuggestions';
 import { commentInViewport, HighlightCandidate, nearestCommentAtLine, viewportFraction } from './highlight';
 import { PanelState, WebviewSurface } from './webviewSurface';
@@ -597,10 +598,60 @@ async function handlePanelRequest(request: PanelRequest): Promise<void> {
       await applyStoreAction({ type: 'merge-tracked-changes', threadId: request.commentId });
       return;
     }
+    case 'apply-suggestion': {
+      await applySuggestion(request.commentId);
+      return;
+    }
     case 'show-resolved': {
       await setResolvedCommentsVisible(request.visible);
       return;
     }
+  }
+}
+
+/**
+ * Makes a suggestion thread's edit in the editor, as an undoable change, and
+ * resolves the thread. Importing never edits source: this explicit action is
+ * the only way a suggestion reaches the file.
+ */
+async function applySuggestion(commentId: string): Promise<void> {
+  const comment = commentStore.comments.find(item => item.id === commentId);
+  const uri = comment ? uriForComment(comment) : undefined;
+  if (!comment || !uri) {
+    vscode.window.showErrorMessage('That suggestion no longer exists.');
+    return;
+  }
+  const document = await vscode.workspace.openTextDocument(uri);
+  const range = locateComment(document, comment);
+  if (anchorConfidence.get(comment.id) === 'position') {
+    vscode.window.showWarningMessage('The suggested edit was not applied: its text can no longer be found in the file.');
+    return;
+  }
+  const decision = decideApplySuggestion(comment, document.getText(range));
+  if (!decision.ok) {
+    vscode.window.showWarningMessage(`The suggested edit was not applied. ${decision.reason}`);
+    return;
+  }
+  // Edit only the text the decision was made on.
+  const version = document.version;
+  const editor = await vscode.window.showTextDocument(document);
+  const applied = await editor.edit(builder => {
+    if (document.version === version) {
+      builder.replace(range, decision.newText);
+    }
+  });
+  if (!applied || document.version === version) {
+    vscode.window.showWarningMessage('The suggested edit was not applied because the file changed. Try again.');
+    return;
+  }
+  const end = document.positionAt(document.offsetAt(range.start) + decision.newText.length);
+  editor.selection = new vscode.Selection(range.start, end);
+  editor.revealRange(new vscode.Range(range.start, end), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  try {
+    await applyStoreAction({ type: 'set-resolved', threadId: comment.id, resolved: true });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    vscode.window.showWarningMessage(`The edit was made, but the thread could not be resolved: ${detail}`);
   }
 }
 

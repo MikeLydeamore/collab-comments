@@ -5,6 +5,7 @@ export type PanelRequest =
   | { type: 'delete-thread'; commentId: string }
   | { type: 'delete-reply'; commentId: string; replyId: string }
   | { type: 'merge-tracked-changes'; commentId: string }
+  | { type: 'apply-suggestion'; commentId: string }
   | { type: 'show-resolved'; visible: boolean };
 
 export function parsePanelRequest(data: unknown): PanelRequest | undefined {
@@ -34,6 +35,8 @@ export function parsePanelRequest(data: unknown): PanelRequest | undefined {
         : undefined;
     case 'merge-tracked-changes':
       return commentId ? { type: 'merge-tracked-changes', commentId } : undefined;
+    case 'apply-suggestion':
+      return commentId ? { type: 'apply-suggestion', commentId } : undefined;
     case 'show-resolved':
       return typeof request.visible === 'boolean'
         ? { type: 'show-resolved', visible: request.visible }

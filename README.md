@@ -67,6 +67,16 @@ until you tick **Show resolved** in the Discussion panel or click the eye button
 the Review Comments title bar. Click **Reopen** (or **Unresolve Comment** in the
 list) to open a thread again.
 
+### Applying Suggested Edits
+
+Edits imported from a reviewer's Word Track Changes (see
+[Word review round-trip](#word-review-round-trip-beta)) appear in the Discussion
+panel as **Suggested edit** threads showing the old and new text. Click **Apply** to
+make the change in the editor and resolve the thread; it is an ordinary edit, so
+**Undo** reverses it (reopen the thread if you want it back). Apply refuses, and
+says why, if the text has changed since the suggestion was made. Line breaks and
+repeated spaces are allowed to differ, since Word shows them as single spaces.
+
 ### Deleting Comments
 
 - **A thread:** click **Delete thread** in the Discussion panel, or run
@@ -265,7 +275,8 @@ Each becomes a thread such as `Suggested change: “A big dog” → “A small 
 attributed to the reviewer, on the text it would replace. Because Pandoc moves the
 spaces at the edges of an edit outside it, each suggestion is widened to the unchanged
 word on each side, and adjacent insertions and deletions become one replacement.
-Importing never edits the QMD; use **Apply** on the thread to make the change. An
+Importing never edits the QMD; use **Apply** on the thread to make the change (see
+[Applying Suggested Edits](#applying-suggested-edits)). An
 edit is skipped, with its reason in the output channel, when its text is repeated or
 cannot be found in the QMD, when the QMD text has Markdown formatting, citations or
 code that Word does not show, when it adds or removes a whole paragraph, or when it is

@@ -87,6 +87,10 @@ test('parsePanelRequest accepts valid requests', () => {
     { type: 'delete-reply', commentId: 'c1', replyId: 'r1' }
   );
   assert.deepStrictEqual(
+    parsePanelRequest({ type: 'apply-suggestion', commentId: 'c1', newText: 'ignored' }),
+    { type: 'apply-suggestion', commentId: 'c1' }
+  );
+  assert.deepStrictEqual(
     parsePanelRequest({ type: 'show-resolved', visible: false }),
     { type: 'show-resolved', visible: false }
   );
@@ -100,4 +104,5 @@ test('parsePanelRequest rejects malformed requests', () => {
   assert.strictEqual(parsePanelRequest({ type: 'reply', commentId: 'c1', text: '   ' }), undefined);
   assert.strictEqual(parsePanelRequest({ type: 'resolve', commentId: 'c1', resolved: 'yes' }), undefined);
   assert.strictEqual(parsePanelRequest({ type: 'unknown', commentId: 'c1' }), undefined);
+  assert.strictEqual(parsePanelRequest({ type: 'apply-suggestion', commentId: 7 }), undefined);
 });

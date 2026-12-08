@@ -7,24 +7,6 @@ an item is done, delete it (the commit history records what changed).
 Most reviewers are expected to use Word, so the Word round trip is the main
 sharing path; the HTML copy is secondary.
 
-## Sharing with Word reviewers
-
-### Add an "Apply suggestion" action
-
-**Problem.** Without it, the author has to retype every accepted suggestion by
-hand.
-
-**Approach.** Add an Apply button to suggestion threads in the Discussion panel
-(new message type validated in `src/panelProtocol.ts`). Applying makes the change
-through a `WorkspaceEdit` in the open editor, so it can be undone. Only apply when
-the text at the anchor still exactly matches the suggestion's old text; otherwise
-refuse with a clear message. After applying, resolve the thread. This keeps the rule
-that importing never edits source files on its own: every change to the source is an
-explicit action by the author.
-
-**Verify.** Test the pure apply/refuse decision; try apply, refuse and undo in the
-Extension Development Host.
-
 ## Making shared copies trustworthy
 
 ### Add a note for reviewers inside the shared copy
