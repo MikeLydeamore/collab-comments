@@ -542,7 +542,7 @@ function Pandoc(doc)
 
   quarto.doc.add_html_dependency({
     name = 'collab-comments', version = '0.1.0',
-    scripts = {'collab-comments.js'}, stylesheets = {'collab-comments.css'}
+    scripts = {'collab-comments-anchor.js', 'collab-comments.js'}, stylesheets = {'collab-comments.css'}
   })
   local settings = {
     bridge = descriptor and {endpoint = descriptor.endpoint} or nil, export = export,

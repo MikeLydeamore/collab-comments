@@ -26,13 +26,26 @@ test('maps Unicode selections without splitting their source range', () => {
   assert.equal(mapped.range.start.character, 'An 🐨 says '.length);
 });
 
-test('maps an exact multiline selection and rejects rendered whitespace changes', () => {
+test('maps exact and rendered-whitespace multiline selections', () => {
   const source = 'First line\nsecond line\nthird line\n';
   const mapped = mapRenderedSelection(source, { text: 'line\nsecond', before: 'First ', after: ' line\nthird' });
   assert.ok(mapped);
   assert.equal(mapped.range.start.line, 0);
   assert.equal(mapped.range.end.line, 1);
-  assert.equal(mapRenderedSelection(source, { text: 'line second', before: 'First ', after: ' line' }), undefined);
+  const rendered = mapRenderedSelection(source, {
+    text: 'line second', before: 'First ', after: ' line'
+  });
+  assert.ok(rendered);
+  assert.equal(rendered.selectedText, 'line\nsecond');
+});
+
+test('maps rendered inline code back to its QMD source range', () => {
+  const source = 'Use the `igraph`\\ [@igraph] package\nfor this task.\n';
+  const mapped = mapRenderedSelection(source, {
+    text: 'the igraph (Csárdi et al. 2026) package for this', before: 'Use ', after: ' task.'
+  });
+  assert.ok(mapped);
+  assert.equal(mapped.selectedText, 'the `igraph`\\ [@igraph] package\nfor this');
 });
 
 test('rejects rendered text that has no literal QMD match', () => {

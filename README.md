@@ -226,6 +226,7 @@ Word Import** output channel.
 ## Tips
 
 - Comments re-anchor using selected text and surrounding context after edits, pulls, and rebases
+- Quarto previews map new selections and preserve anchors across source line wrapping, inline code, and rendered citations
 - Rapid edits to commented text are combined into a single tracked-change entry
 - Threads show a merge button only when an uninterrupted interval contains multiple tracked changes
 - Use resolve to close discussions without deleting the history

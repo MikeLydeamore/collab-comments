@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+node --test tests/quarto/anchor.test.js
+
 check_root=$(mktemp -d "${TMPDIR:-/tmp}/collab-comments-quarto.XXXXXX")
 trap 'rm -rf "$check_root"' EXIT
 
