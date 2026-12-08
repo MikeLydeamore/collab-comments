@@ -90,7 +90,7 @@ assert_browser_placement() {
     return 0
   fi
   test "$status" -eq 0
-  node - "$check_root/browser-result.json" "$2" "$3" <<'NODE'
+  node - "$check_root/browser-result.json" "$2" "$3" "${4:-}" <<'NODE'
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const [file, placed, unplaced] = process.argv.slice(2);
@@ -99,6 +99,11 @@ assert.deepEqual(result.errors, []);
 assert.deepEqual(result.placed, JSON.parse(placed));
 assert.deepEqual(result.unplaced, JSON.parse(unplaced));
 if (result.unplaced.length) assert.equal(result.unplacedHeading, 'Comments not shown in the text');
+// An optional fourth argument is a substring the reviewer note must contain;
+// without it, there must be no note.
+const note = process.argv[5];
+if (note) assert.ok(result.note?.includes(note), `reviewer note ${JSON.stringify(result.note)} lacks ${note}`);
+else assert.equal(result.note, null);
 NODE
 }
 
@@ -212,6 +217,8 @@ rg -Fq "/document.qmd: Word copy includes 4 of 5 comments; 1 left out (reasons a
 unzip -l "$check_root/document.docx" | rg -q 'word/comments.xml'
 unzip -p "$check_root/document.docx" word/comments.xml > "$check_root/comments.xml"
 unzip -p "$check_root/document.docx" word/document.xml > "$check_root/word-document.xml"
+# Only Share for Review copies get the reviewer note by default.
+refute rg -Fq 'Note for reviewers.' "$check_root/word-document.xml"
 rg -Fq 'Tester' "$check_root/comments.xml"
 rg -Fq 'Unicode Tester' "$check_root/comments.xml"
 rg -Fq 'Unicode body' "$check_root/comments.xml"
@@ -489,13 +496,22 @@ refute_docx_comments "$check_root/share-plain.docx"
 unzip -p "$check_root/share-review.docx" word/comments.xml | rg -Fq 'Shared comment body'
 refute_zip_member_text "$check_root/share-review.docx" word/comments.xml 'Resolved share comment'
 rg -Fq '/share.qmd: Word copy includes 1 of 1 comments; 1 resolved not included (show-resolved: false)' "$check_root/share-docx.err"
+unzip -p "$check_root/share-review.docx" word/document.xml > "$check_root/share-document.xml"
+rg -Fq 'Note for reviewers.' "$check_root/share-document.xml"
+rg -Fq 'This copy has 1 comment from the author.' "$check_root/share-document.xml"
+rg -Fq 'w:val="ReviewerNote"' "$check_root/share-document.xml"
+# The note's words are never mapped as comment selections.
+unzip -p "$check_root/share-review.docx" word/comments.xml | rg -Fq 'Shared comment body'
+(cd "$check_root" && COLLAB_COMMENTS_SHARE=docx COLLAB_COMMENTS_REVIEWER_NOTE=0 quarto render share.qmd --to docx --output share-no-note.docx --lua-filter "$bundled_filter") 2> /dev/null
+refute_zip_member_text "$check_root/share-no-note.docx" word/document.xml 'Note for reviewers.'
 (cd "$check_root" && COLLAB_COMMENTS_SHARE=html quarto render share.qmd --to html --output share-review.html -M embed-resources:true --lua-filter "$bundled_filter") 2> "$check_root/share-html.err"
 rg -Fq '/share.qmd: HTML copy includes 1 of 1 comments; 1 resolved not included (show-resolved: false)' "$check_root/share-html.err"
 test ! -e "$check_root/share-review_files"
 # embed-resources inlines scripts as data: URIs; nothing may load externally.
 refute rg -Pq '<script\b[^>]*\bsrc=(?!"data:)' "$check_root/share-review.html"
 refute rg -Fq '127.0.0.1' "$check_root/share-review.html"
-assert_browser_placement "$check_root/share-review.html" '["share-id"]' '[]'
+assert_browser_placement "$check_root/share-review.html" '["share-id"]' '[]' 'This copy has 1 comment. Click highlighted text'
+rg -Fq '"reviewerNote":true' "$check_root/share-review.html"
 
 # A forged report line in a comment ID must not reach Quarto's output intact.
 cat > "$check_root/.comments/collab-comments.json" <<'EOF'

@@ -7,16 +7,6 @@ an item is done, delete it (the commit history records what changed).
 Most reviewers are expected to use Word, so the Word round trip is the main
 sharing path; the HTML copy is secondary.
 
-## Making shared copies trustworthy
-
-### Add a note for reviewers inside the shared copy
-
-**Problem.** Reviewers receive a document with no explanation of how to take part.
-
-**Approach.** HTML: a short banner, e.g. "This copy has 8 comments. Click
-highlighted text to read them." DOCX: a short first-page note explaining how to
-comment and reply, and that Track Changes edits are welcome. Make it optional, on by default for review copies.
-
 ## HTML reviewing (later, optional)
 
 ### Let reviewers comment and suggest edits in the HTML copy

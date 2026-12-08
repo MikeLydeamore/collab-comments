@@ -111,12 +111,16 @@ Or edit `settings.json`:
 ```json
 {
   "commentTracker.defaultAuthor": "Your Name",
-  "commentTracker.scrollSyncPanel": true
+  "commentTracker.scrollSyncPanel": true,
+  "commentTracker.shareReviewerNote": true
 }
 ```
 
 `commentTracker.scrollSyncPanel` (on by default) makes the Discussion panel scroll
 to follow the visible part of the document.
+
+`commentTracker.shareReviewerNote` (on by default) adds a short note for reviewers
+to copies made with **Share for Review** (see [Sharing a review copy](#sharing-a-review-copy)).
 
 ## Commands
 
@@ -216,6 +220,16 @@ comments turned on for that one render: it does not change the QMD or its YAML,
 and it works whether or not the document lists `filters: [collab-comments]` (if it
 does not, the extension supplies its own copy of the filter). Resolved comments
 follow the document's `show-resolved` setting.
+
+Each copy starts with a short note for reviewers. In a Word copy it is a
+first-page paragraph (in a `Reviewer Note` style) saying how many comments the copy
+has, how to add a comment and reply, and that edits made with Track Changes on come
+back as suggestions; reviewers can delete it. In a web copy it is a dismissible
+banner, e.g. "This copy has 8 comments. Click highlighted text to read its comment."
+Turn the note off with the `commentTracker.shareReviewerNote` setting, or per
+document with `reviewer-note: false` under `collab-comments:` in the YAML (which
+also turns it on, with `true`, for copies rendered with `docx-comments` or
+`export`).
 
 When rendering finishes, a notification says how many comments the copy includes,
 for example "It includes 12 of 14 comments. 2 could not be placed in the text and

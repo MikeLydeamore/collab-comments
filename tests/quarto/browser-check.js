@@ -31,7 +31,8 @@ try {
       return {
         placed: ids('#collab-comments-tray > div > .collab-comments-card'),
         unplaced: ids('.collab-comments-unplaced-list .collab-comments-card'),
-        unplacedHeading: list?.querySelector('h3')?.textContent ?? null
+        unplacedHeading: list?.querySelector('h3')?.textContent ?? null,
+        note: document.getElementById('collab-comments-note')?.textContent ?? null
       };
     });
     console.log(JSON.stringify({ ...result, errors }));

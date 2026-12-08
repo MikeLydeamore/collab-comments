@@ -32,6 +32,11 @@
           "type": "boolean",
           "default": true,
           "description": "Scroll the Discussion panel to follow the visible part of the document."
+        },
+        "commentTracker.shareReviewerNote": {
+          "type": "boolean",
+          "default": true,
+          "description": "Add a short note for reviewers to copies made with Share for Review: a first-page note in Word copies explaining how to comment, reply and suggest edits, and a banner in web copies. A document's `reviewer-note` option overrides this."
         }
       }
     },

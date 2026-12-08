@@ -1487,6 +1487,7 @@ function describeWordCandidate(candidate: WordImportCandidate): string {
 const MAX_SHARE_OUTPUT_BYTES = 4 * 1024 * 1024;
 // Read by the collab-comments Lua filter.
 const SHARE_ENVIRONMENT_VARIABLE = 'COLLAB_COMMENTS_SHARE';
+const REVIEWER_NOTE_ENVIRONMENT_VARIABLE = 'COLLAB_COMMENTS_REVIEWER_NOTE';
 
 interface ShareChoice extends vscode.QuickPickItem {
   format: ShareFormat;
@@ -1626,7 +1627,12 @@ async function renderReviewCopy(
     cancelledMessage: 'Sharing for review was cancelled.',
     cwd: directory,
     // Turns on the copy's comments for this render only; the source is untouched.
-    env: { ...process.env, [SHARE_ENVIRONMENT_VARIABLE]: format }
+    env: {
+      ...process.env,
+      [SHARE_ENVIRONMENT_VARIABLE]: format,
+      [REVIEWER_NOTE_ENVIRONMENT_VARIABLE]: vscode.workspace.getConfiguration('commentTracker')
+        .get<boolean>('shareReviewerNote', true) ? '1' : '0'
+    }
   }, cancellation);
   return `${result.stdout}\n${result.stderr}`;
 }

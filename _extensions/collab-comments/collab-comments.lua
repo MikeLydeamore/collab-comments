@@ -557,7 +557,28 @@ local function add_docx_comments(doc, input, workspace, show_resolved)
     if used[candidate.index] and not candidate.overlap and candidate.occurrences == 1 then included = included + 1 end
   end
   copy_summary(input, 'Word', included, #selected, hidden_resolved)
-  return doc
+  return doc, included
+end
+
+local function plural(count, word)
+  return count == 1 and ('1 ' .. word) or (tostring(count) .. ' ' .. word .. 's')
+end
+
+-- A first-page note telling Word reviewers how to take part. Added after the
+-- comment markers are placed, so its words never count as a rendered match.
+local function reviewer_note_docx(included)
+  local intro = included > 0
+    and ('This copy has ' .. plural(included, 'comment') .. ' from the author. ')
+    or 'This copy has no comments yet. '
+  local paragraphs = {
+    pandoc.Para({pandoc.Strong(pandoc.Str('Note for reviewers.')), pandoc.Space(),
+      table.unpack(literal_inlines(intro .. 'To comment, select some text and choose Review > New Comment. '
+        .. 'To answer a comment, click Reply on it.'))}),
+    pandoc.Para(literal_inlines('You can also change the wording directly: turn on Review > Track Changes first, '
+      .. 'and your edits will come back to the author as suggestions. Please leave tracked changes '
+      .. 'unaccepted, and send the file back when you are done. You can delete this note.')),
+  }
+  return pandoc.Div(paragraphs, pandoc.Attr('', {}, {['custom-style'] = 'Reviewer Note'}))
 end
 
 function Pandoc(doc)
@@ -570,8 +591,15 @@ function Pandoc(doc)
   -- copy includes comments without the author editing the document's YAML.
   local share = os.getenv('COLLAB_COMMENTS_SHARE')
   if share == 'docx' then docx_comments = true elseif share == 'html' then export = true end
+  -- A note telling reviewers how to take part: on by default for Share for
+  -- Review copies (the command passes the user's setting), off otherwise.
+  local note_default = (share == 'docx' or share == 'html') and os.getenv('COLLAB_COMMENTS_REVIEWER_NOTE') ~= '0'
+  local reviewer_note = config_value(doc.meta, 'reviewer-note', note_default)
   if quarto.doc.is_format('docx') then
-    return docx_comments and add_docx_comments(doc, input, workspace, show_resolved) or doc
+    if not docx_comments then return doc end
+    local result, included = add_docx_comments(doc, input, workspace, show_resolved)
+    if reviewer_note and included then table.insert(result.blocks, 1, reviewer_note_docx(included)) end
+    return result
   end
   if not quarto.doc.is_format('html') or quarto.doc.is_format('revealjs') or quarto.doc.is_format('dashboard') then return doc end
   -- Exports deliberately have no bridge endpoint: even an export produced
@@ -591,7 +619,7 @@ function Pandoc(doc)
   end
   local settings = {
     bridge = descriptor and {endpoint = descriptor.endpoint} or nil, export = export,
-    showResolved = show_resolved, comments = comments
+    showResolved = show_resolved, comments = comments, reviewerNote = export and reviewer_note or nil
   }
   table.insert(doc.blocks, 1, pandoc.RawBlock('html', config_script(settings)))
   return doc
