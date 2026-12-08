@@ -90,7 +90,11 @@ node --test out/anchors.test.js
 - Temporary bridge descriptors and their directory are a security boundary. Preserve
   expiry checks, ownership/permission checks, endpoint validation, and cleanup.
 - Static Quarto output must remain comment-free by default. Export is opt-in, must
-  remain read-only, and must safely encode untrusted comment content.
+  remain read-only, and must safely encode untrusted comment content. Reviewer mode
+  in exported copies keeps a reader's feedback in their browser and only downloads
+  it as a file: an export must never connect to the bridge or write anywhere.
+- Treat imported Word documents and web feedback files as untrusted: validate and
+  size-limit them, keep imports additive, and never edit QMD source on import.
 - Keep webview CSP restrictions intact. Render user-controlled text as text, not
   executable markup, and route incoming messages through `parsePanelRequest`.
 

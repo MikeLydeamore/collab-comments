@@ -107,6 +107,31 @@ else assert.equal(result.note, null);
 NODE
 }
 
+assert_feedback_flow() {
+  local status=0
+  node tests/quarto/feedback-check.js "$1" "$2" "$3" "$check_root/feedback.json" > "$check_root/feedback-result.json" || status=$?
+  if [ "$status" -eq 3 ]; then
+    echo 'Skipping reviewer-mode browser check: Playwright is not installed.'
+    return 0
+  fi
+  test "$status" -eq 0
+  node - "$check_root/feedback-result.json" "$2" "$3" <<'NODE'
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const [file, commentText, suggestionText] = process.argv.slice(2);
+const result = JSON.parse(fs.readFileSync(file, 'utf8'));
+assert.deepEqual(result.errors, []);
+assert.equal(result.mine, 3, 'comment, suggestion and reply survive a reload');
+assert.equal(result.feedback.format, 'collab-comments-feedback');
+assert.equal(result.feedback.reviewer, 'Robin Reviewer');
+assert.deepEqual(result.feedback.items.map(item => item.type), ['comment', 'suggestion', 'reply']);
+const [comment, suggestion] = result.feedback.items;
+assert.equal(comment.selection.text, commentText);
+assert.equal(comment.text, 'Please cite a source <b>here</b>.');
+assert.equal(suggestion.selection.text, suggestionText);
+NODE
+}
+
 mkdir -p "$check_root/_extensions" "$check_root/.comments"
 cp -R "$(pwd)/_extensions/collab-comments" "$check_root/_extensions/"
 cat > "$check_root/document.qmd" <<'EOF'
@@ -523,6 +548,12 @@ refute rg -Pq '<script\b[^>]*\bsrc=(?!"data:)' "$check_root/share-review.html"
 refute rg -Fq '127.0.0.1' "$check_root/share-review.html"
 assert_browser_placement "$check_root/share-review.html" '["share-id"]' '[]' 'This copy has 1 comment. Click highlighted text'
 rg -Fq '"reviewerNote":true' "$check_root/share-review.html"
+# Share for Review web copies have reviewer mode; its id is the source's SHA-1.
+share_id=$(shasum -a 1 "$check_root/share.qmd" | cut -d' ' -f1)
+rg -Fq "\"review\":{\"id\":\"$share_id\"" "$check_root/share-review.html"
+assert_feedback_flow "$check_root/share-review.html" 'shared for review' 'This sentence is'
+# A YAML export without `reviewing: true` stays read-only.
+refute rg -Fq '"review":' "$check_root/document.html"
 
 # A forged report line in a comment ID must not reach Quarto's output intact.
 cat > "$check_root/.comments/collab-comments.json" <<'EOF'

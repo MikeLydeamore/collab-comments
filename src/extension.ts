@@ -24,6 +24,13 @@ import {
 } from './model';
 import { CommentRepository, ReloadResult } from './repository';
 import { decideApplySuggestion } from './suggestions';
+import {
+  FeedbackCandidate,
+  MAX_FEEDBACK_BYTES,
+  parseFeedbackFile,
+  prepareFeedbackImport,
+  reviewCopyId
+} from './webFeedback';
 import { extractWordSuggestions, prepareWordSuggestions, SuggestionCandidate } from './wordSuggestions';
 import { commentInViewport, HighlightCandidate, nearestCommentAtLine, viewportFraction } from './highlight';
 import { PanelState, WebviewSurface } from './webviewSurface';
@@ -70,6 +77,7 @@ let restoreVersion = 0;
 let showResolvedComments = false;
 let quartoBridge: QuartoPreviewBridge | undefined;
 let wordImportOutput: vscode.OutputChannel;
+let webFeedbackOutput: vscode.OutputChannel;
 let shareOutput: vscode.OutputChannel;
 let bundledFilterPath: string;
 
@@ -107,6 +115,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   commentsTreeProvider = new CommentsTreeProvider();
   wordImportOutput = vscode.window.createOutputChannel('Collab Comments: Word Import');
+  webFeedbackOutput = vscode.window.createOutputChannel('Collab Comments: Web Feedback Import');
   shareOutput = vscode.window.createOutputChannel('Collab Comments: Share for Review');
   bundledFilterPath = path.join(context.extensionPath, '_extensions', 'collab-comments', 'collab-comments.lua');
   await vscode.commands.executeCommand(
@@ -118,6 +127,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     commentHighlightDecoration,
     resolvedHighlightDecoration,
     wordImportOutput,
+    webFeedbackOutput,
     shareOutput,
     vscode.window.registerWebviewViewProvider(WebviewSurface.viewId, webviewSurface),
     vscode.window.registerTreeDataProvider('commentTrackerView', commentsTreeProvider),
@@ -200,6 +210,7 @@ function registerCommands(): vscode.Disposable[] {
     ),
     vscode.commands.registerCommand('comment-tracker.exportToMarkdown', exportToMarkdown),
     vscode.commands.registerCommand('comment-tracker.importCommentsFromWord', importCommentsFromWord),
+    vscode.commands.registerCommand('comment-tracker.importWebFeedback', importWebFeedback),
     vscode.commands.registerCommand('comment-tracker.shareForReview', shareForReview),
     vscode.commands.registerCommand('comment-tracker.deleteAllComments', deleteAllComments),
     vscode.commands.registerCommand('comment-tracker.openReviewPanel', openReviewPanel),
@@ -1440,28 +1451,28 @@ interface WordImportTarget {
 function readWordImportTarget(uri: vscode.Uri): WordImportTarget | undefined {
   const filePath = relativeFilePath(uri);
   if (!filePath || path.extname(filePath).toLowerCase() !== '.qmd') {
-    vscode.window.showErrorMessage('The Word import target must be a QMD file in the first workspace folder.');
+    vscode.window.showErrorMessage('The import target must be a QMD file in the first workspace folder.');
     return undefined;
   }
   const open = vscode.workspace.textDocuments.find(document => document.uri.toString() === uri.toString());
   if (open?.isDirty) {
-    vscode.window.showWarningMessage('Save the QMD file before importing Word comments.');
+    vscode.window.showWarningMessage('Save the QMD file before importing comments.');
     return undefined;
   }
   try {
     const stat = fs.statSync(uri.fsPath);
     if (!stat.isFile() || stat.size > MAX_WORD_IMPORT_QMD_BYTES) {
-      vscode.window.showErrorMessage(`The Word import target QMD must be no larger than ${MAX_WORD_IMPORT_QMD_BYTES} bytes.`);
+      vscode.window.showErrorMessage(`The import target QMD must be no larger than ${MAX_WORD_IMPORT_QMD_BYTES} bytes.`);
       return undefined;
     }
     const source = fs.readFileSync(uri.fsPath);
     if (source.length > MAX_WORD_IMPORT_QMD_BYTES) {
-      vscode.window.showErrorMessage(`The Word import target QMD must be no larger than ${MAX_WORD_IMPORT_QMD_BYTES} bytes.`);
+      vscode.window.showErrorMessage(`The import target QMD must be no larger than ${MAX_WORD_IMPORT_QMD_BYTES} bytes.`);
       return undefined;
     }
     return { uri, filePath, source: source.toString('utf8') };
   } catch (error) {
-    vscode.window.showErrorMessage(`Could not read the Word import target QMD file: ${String(error)}`);
+    vscode.window.showErrorMessage(`Could not read the import target QMD file: ${String(error)}`);
     return undefined;
   }
 }
@@ -1469,7 +1480,7 @@ function readWordImportTarget(uri: vscode.Uri): WordImportTarget | undefined {
 function wordImportTarget(): WordImportTarget | undefined {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
-    vscode.window.showErrorMessage('Open a saved QMD file in the first workspace folder before importing Word comments.');
+    vscode.window.showErrorMessage('Open a saved QMD file in the first workspace folder before importing comments.');
     return undefined;
   }
   return readWordImportTarget(editor.document.uri);
@@ -1834,6 +1845,120 @@ async function importCommentsFromWord(): Promise<void> {
   }
   wordImportOutput.appendLine(`Imported ${acceptedCount} selected change(s): ${acceptedSummary.new} new, ${acceptedSummary.changed} changed, ${acceptedSummary.reply} replies, ${acceptedSuggestions.length} suggested edits; ${summary.unchanged + unchangedSuggestions} unchanged in the reviewed document.`);
   vscode.window.showInformationMessage(`Imported ${acceptedCount} Word change${acceptedCount === 1 ? '' : 's'}.${skippedCount ? ` ${skippedCount} skipped; see the Word Import output.` : ''}`);
+}
+
+function describeFeedbackCandidate(candidate: Extract<FeedbackCandidate, { kind: 'new' | 'reply' }>): vscode.QuickPickItem {
+  if (candidate.kind === 'reply') {
+    return { label: `Reply · ${candidate.reply.author}`, detail: candidate.reply.text.slice(0, 240) };
+  }
+  const line = candidate.comment.range.start.line + 1;
+  if (candidate.comment.suggestion) {
+    const { previousText, newText } = candidate.comment.suggestion;
+    return { label: `Suggestion · line ${line} · ${candidate.comment.author}`,
+      description: `“${previousText.slice(0, 80)}” → “${newText.slice(0, 80)}”` };
+  }
+  return { label: `New · line ${line} · ${candidate.comment.author}`,
+    description: candidate.comment.selectedText?.slice(0, 120), detail: candidate.comment.text.slice(0, 240) };
+}
+
+/**
+ * Imports a feedback file downloaded from a web review copy's reviewer mode.
+ * Like the Word import it is additive only and never edits the QMD.
+ */
+async function importWebFeedback(): Promise<void> {
+  const target = wordImportTarget();
+  if (!target || !await ensureStoreCurrent()) {return;}
+  const selected = await vscode.window.showOpenDialog({
+    canSelectFiles: true,
+    canSelectFolders: false,
+    canSelectMany: false,
+    filters: { feedback: ['json'] },
+    openLabel: 'Import feedback'
+  });
+  if (!selected?.[0]) {return;}
+  let raw: string;
+  try {
+    const stat = fs.statSync(selected[0].fsPath);
+    if (!stat.isFile() || stat.size > MAX_FEEDBACK_BYTES) {
+      vscode.window.showErrorMessage(`Select a feedback file no larger than ${MAX_FEEDBACK_BYTES} bytes.`);
+      return;
+    }
+    raw = fs.readFileSync(selected[0].fsPath, 'utf8');
+  } catch (error) {
+    vscode.window.showErrorMessage(`Could not read the feedback file: ${String(error)}`);
+    return;
+  }
+  const importTimestamp = new Date().toISOString();
+  const parsed = parseFeedbackFile(raw, importTimestamp);
+  if (!parsed.file) {
+    vscode.window.showErrorMessage(`No feedback was imported. ${parsed.error ?? ''}`);
+    return;
+  }
+  webFeedbackOutput.appendLine(`Web feedback from ${parsed.file.reviewer}${parsed.file.title ? ` on "${parsed.file.title}"` : ''}:`);
+  if (parsed.file.reviewId !== reviewCopyId(target.source)) {
+    webFeedbackOutput.appendLine('  The QMD has changed since this review copy was made; selections are matched against the current text.');
+  }
+  for (const problem of parsed.invalid) {
+    webFeedbackOutput.appendLine(`  skipped ${problem}`);
+  }
+  const candidates = prepareFeedbackImport(parsed.file, target.source, target.filePath, commentStore, importTimestamp);
+  const previewStore = wordImportStoreFingerprint(commentStore, target.filePath);
+  const previewSourceHash = sourceHash(target.source);
+  for (const candidate of candidates) {
+    if (candidate.kind === 'skipped') {
+      const quoted = candidate.item && candidate.item.type !== 'reply' ? ` "${candidate.item.selection.text.slice(0, 80)}"` : '';
+      webFeedbackOutput.appendLine(`  skipped ${candidate.item?.type ?? 'item'}${quoted}: ${candidate.reason}`);
+    }
+  }
+  const skipped = parsed.invalid.length + candidates.filter(candidate => candidate.kind === 'skipped').length;
+  const unchanged = candidates.filter(candidate => candidate.kind === 'unchanged').length;
+  const safe = candidates.filter((candidate): candidate is Extract<FeedbackCandidate, { kind: 'new' | 'reply' }> =>
+    candidate.kind === 'new' || candidate.kind === 'reply');
+  if (safe.length === 0) {
+    vscode.window.showInformationMessage(`No feedback to import. ${unchanged} already imported; ${skipped} skipped.`);
+    if (skipped > 0) {webFeedbackOutput.show(true);}
+    return;
+  }
+  const choices = await vscode.window.showQuickPick(
+    safe.map(candidate => ({ ...describeFeedbackCandidate(candidate), picked: true, candidate })),
+    { canPickMany: true, placeHolder: `${safe.length} feedback item${safe.length === 1 ? '' : 's'} from ${parsed.file.reviewer} can be imported${skipped ? `; ${skipped} skipped (see output)` : ''}` }
+  );
+  if (!choices?.length) {return;}
+  const confirmed = await vscode.window.showWarningMessage(
+    `Import ${choices.length} feedback item${choices.length === 1 ? '' : 's'}? This will not edit QMD source; suggested edits are applied only when you choose Apply.`,
+    { modal: true },
+    'Import'
+  );
+  if (confirmed !== 'Import') {return;}
+  if (!await ensureStoreCurrent()) {return;}
+  const refreshed = readWordImportTarget(target.uri);
+  if (!refreshed || sourceHash(refreshed.source) !== previewSourceHash || wordImportStoreFingerprint(commentStore, target.filePath) !== previewStore) {
+    vscode.window.showWarningMessage('The QMD file or comments store changed during review. Import was cancelled; run it again for a fresh preview.');
+    return;
+  }
+  const next = structuredClone(commentStore);
+  for (const { candidate } of choices) {
+    if (candidate.kind === 'new') {
+      next.comments.push(structuredClone(candidate.comment));
+      continue;
+    }
+    const thread = next.comments.find(comment => comment.id === candidate.existingId);
+    const when = thread && appendSafeThreadTimestamp(thread, candidate.reply.timestamp);
+    if (!thread || !when) {
+      vscode.window.showWarningMessage('The comments store changed during review. Import was cancelled; run it again for a fresh preview.');
+      return;
+    }
+    thread.replies.push({ ...candidate.reply, timestamp: when });
+  }
+  const previous = commentStore;
+  commentStore = next;
+  if (!persistComments()) {
+    commentStore = previous;
+    await restoreAllThreads();
+    return;
+  }
+  webFeedbackOutput.appendLine(`  Imported ${choices.length} item(s); ${unchanged} already imported; ${skipped} skipped.`);
+  vscode.window.showInformationMessage(`Imported ${choices.length} feedback item${choices.length === 1 ? '' : 's'} from ${parsed.file.reviewer}.${skipped ? ` ${skipped} skipped; see the output.` : ''}`);
 }
 
 class CommentsTreeProvider implements vscode.TreeDataProvider<CommentTreeItem> {

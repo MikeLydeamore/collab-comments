@@ -134,6 +134,7 @@ to copies made with **Share for Review** (see [Sharing a review copy](#sharing-a
 | `Collab Comments: Open Review Panel` | Show the Discussion panel |
 | `Collab Comments: Export Comments to Markdown` | Open all comments as a Markdown document |
 | `Collab Comments: Import Comments from Word…` | Import reviewers' comments from a DOCX (see below) |
+| `Collab Comments: Import Feedback from Web Copy…` | Import a reviewer's feedback file from a web review copy (see below) |
 | `Show Resolved Comments` / `Hide Resolved Comments` | Include or hide resolved threads in the Review Comments view |
 | `Resolve Comment` / `Unresolve Comment` | Resolve or reopen a thread from the Review Comments view |
 
@@ -200,8 +201,10 @@ Exports never contain a key. After updating the extension, re-copy
 `_extensions/collab-comments` into projects that have their own copy: older filter
 copies do not write the key and will not connect.
 
-Static HTML stays comment-free by default. To deliberately publish a read-only
-snapshot (including comment text), opt in:
+Static HTML stays comment-free by default. To deliberately publish a snapshot
+(including comment text), opt in. The snapshot never connects to VS Code; with
+`reviewing: true` readers can also leave feedback to download (see
+[Feedback from a web copy](#feedback-from-a-web-copy)):
 
 ```yaml
 collab-comments:
@@ -221,8 +224,10 @@ for Review…** (also in the editor context menu for QMD files). Choose:
 
 - **Word document (.docx)**: comments become native Word comments; bring the
   reviewers' comments and replies back with the Word import below.
-- **Web page (.html)**: a single self-contained, read-only file with the comments
-  beside the text, suitable for email.
+- **Web page (.html)**: a single self-contained file with the comments beside
+  the text, suitable for email. Reviewers without Word can comment, reply and
+  suggest edits in it and send you their feedback as a file (see
+  [Feedback from a web copy](#feedback-from-a-web-copy)).
 
 The copy is saved next to the QMD as `<name>-review-<date>.docx` (or `.html`);
 an existing copy is never overwritten, a `-2`, `-3`, … suffix is added instead. In
@@ -241,6 +246,30 @@ Turn the note off with the `commentTracker.shareReviewerNote` setting, or per
 document with `reviewer-note: false` under `collab-comments:` in the YAML (which
 also turns it on, with `true`, for copies rendered with `docx-comments` or
 `export`).
+
+### Feedback from a web copy
+
+A web review copy has a reviewer mode. A reviewer selects text and chooses
+**Comment** or **Suggest a change** (which asks for the replacement text), or clicks
+**Reply** on one of your comments. Their feedback is shown beside the text, kept in
+their browser (so it survives closing the page), and never sent anywhere: when they
+are done they click **Download my feedback** and send you the `.json` file. The
+copy changes nothing on their side or yours.
+
+To bring it in, open the QMD and run **Collab Comments: Import Feedback from Web
+Copy…**, then pick the file. Like the Word import it is additive and previews what it
+will add: comments become new threads by the reviewer, replies become
+`Web review: <name>` replies, and suggested edits become suggestion threads you can
+**Apply**. The file is treated as untrusted: it is validated and size-limited (5 MiB,
+1,000 items, 32,000 characters per text), and selections that are repeated,
+generated, or no longer in the QMD are skipped with a reason in the **Collab
+Comments: Web Feedback Import** output channel. Importing the same file twice adds
+nothing. If the QMD changed since the copy was made, the import says so and matches
+against the current text.
+
+Reviewer mode is on for Share for Review web copies. Turn it off per document with
+`reviewing: false` under `collab-comments:`, or on with `reviewing: true` for copies
+rendered with `export: true`.
 
 When rendering finishes, a notification says how many comments the copy includes,
 for example "It includes 12 of 14 comments. 2 could not be placed in the text and

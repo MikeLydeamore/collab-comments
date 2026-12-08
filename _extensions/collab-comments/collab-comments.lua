@@ -597,6 +597,9 @@ function Pandoc(doc)
   -- Review copies (the command passes the user's setting), off otherwise.
   local note_default = (share == 'docx' or share == 'html') and os.getenv('COLLAB_COMMENTS_REVIEWER_NOTE') ~= '0'
   local reviewer_note = config_value(doc.meta, 'reviewer-note', note_default)
+  -- Reviewer mode lets readers of an exported copy add comments, replies and
+  -- suggested edits, kept in their browser and downloaded as a feedback file.
+  local reviewing = config_value(doc.meta, 'reviewing', share == 'html')
   if quarto.doc.is_format('docx') then
     if not docx_comments then return doc end
     local result, included = add_docx_comments(doc, input, workspace, show_resolved)
@@ -614,10 +617,18 @@ function Pandoc(doc)
     scripts = {'collab-comments-anchor.js', 'collab-comments.js'}, stylesheets = {'collab-comments.css'}
   })
   local comments, hidden_resolved = {}, 0
+  local review = nil
   if export then
     comments, hidden_resolved = exported_comments(workspace, input, show_resolved)
     -- Placement happens in the browser, which lists comments it cannot place.
     copy_summary(input, 'HTML', #comments, #comments, hidden_resolved)
+    if reviewing then
+      -- The id ties saved feedback to this version of the source (and keys
+      -- the reviewer's browser storage); it reveals nothing about the path.
+      local source = read_file_limited(input, 'QMD source') or ''
+      local title = doc.meta.title and pandoc.utils.stringify(doc.meta.title) or ''
+      review = {id = pandoc.utils.sha1(source), title = title}
+    end
   end
   -- The preview page presents this key to bootstrap a capability for this
   -- file (src/quartoBridge.ts previewBootstrapKey: keep the two in step). It
@@ -630,7 +641,8 @@ function Pandoc(doc)
   end
   local settings = {
     bridge = bridge, export = export,
-    showResolved = show_resolved, comments = comments, reviewerNote = export and reviewer_note or nil
+    showResolved = show_resolved, comments = comments, reviewerNote = export and reviewer_note or nil,
+    review = review
   }
   table.insert(doc.blocks, 1, pandoc.RawBlock('html', config_script(settings)))
   return doc
