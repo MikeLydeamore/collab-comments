@@ -363,21 +363,25 @@
     // every state change and resize, so the inputs themselves do not last.
     const replyDrafts = new Map();
 
-    // Which reply input had focus (and where its caret was) before a rebuild.
-    const focusedReply = () => {
+    // What had focus in the tray (a card, or a reply input and where its
+    // caret was) before a rebuild, so it can be given back afterwards.
+    const savedFocus = () => {
       const active = document.activeElement;
-      if (!active || !tray.contains(active) || !active.matches('.collab-comments-reply-row input')) return null;
-      return {
-        threadId: active.closest('[data-comment-id]')?.dataset.commentId,
-        start: active.selectionStart,
-        end: active.selectionEnd,
-        direction: active.selectionDirection,
-      };
+      if (!active || !tray.contains(active)) return null;
+      const threadId = active.closest('[data-comment-id]')?.dataset.commentId;
+      if (!threadId) return null;
+      if (active.matches('.collab-comments-card')) return { threadId, card: true };
+      if (!active.matches('.collab-comments-reply-row input')) return null;
+      return { threadId, start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection };
     };
 
     const restoreFocus = saved => {
-      if (!saved?.threadId) return;
+      if (!saved) return;
       const card = tray.querySelector(`[data-comment-id="${CSS.escape(saved.threadId)}"]`);
+      if (saved.card) {
+        card?.focus({ preventScroll: true });
+        return;
+      }
       const input = card?.querySelector('.collab-comments-reply-row input');
       if (!input) return;
       input.focus({ preventScroll: true });
@@ -854,6 +858,81 @@
       else root.parentNode.insertBefore(banner, root);
     };
 
+    // ---- Linking cards and their text --------------------------------------
+
+    // Cards are focusable. A focused card's text gets a stronger highlight;
+    // clicking a card (or Enter on it) also scrolls its text into view, and
+    // Previous/Next (or the arrow keys) move between comments in text order.
+    let cardOrder = [];
+
+    const emphasise = id => {
+      if (!window.Highlight || typeof CSS === 'undefined' || !CSS.highlights) return;
+      const range = commentRanges.get(id);
+      if (range) CSS.highlights.set('collab-comments-focus', new Highlight(range));
+      else CSS.highlights.delete('collab-comments-focus');
+    };
+
+    const clearEmphasis = () => {
+      if (typeof CSS !== 'undefined' && CSS.highlights) CSS.highlights.delete('collab-comments-focus');
+    };
+
+    const scrollToText = id => {
+      const range = commentRanges.get(id);
+      if (!range) return;
+      const box = range.getBoundingClientRect();
+      if (box.top >= 16 && box.bottom <= window.innerHeight - barSpace - 16) return;
+      window.scrollTo({ top: window.scrollY + box.top - window.innerHeight / 3, behavior: 'smooth' });
+    };
+
+    const cardFor = id => tray.querySelector(`.collab-comments-card[data-comment-id="${CSS.escape(id)}"]`);
+
+    const focusSibling = (id, step) => {
+      const next = cardOrder[cardOrder.indexOf(id) + step];
+      if (next) cardFor(next)?.focus();
+    };
+
+    const cardNav = id => {
+      const nav = document.createElement('div');
+      nav.className = 'collab-comments-card-nav';
+      const index = cardOrder.indexOf(id);
+      const previous = button('\u2191', () => focusSibling(id, -1));
+      previous.setAttribute('aria-label', 'Previous comment');
+      previous.title = 'Previous comment';
+      previous.disabled = index <= 0;
+      const next = button('\u2193', () => focusSibling(id, 1));
+      next.setAttribute('aria-label', 'Next comment');
+      next.title = 'Next comment';
+      next.disabled = index < 0 || index >= cardOrder.length - 1;
+      nav.append(previous, next);
+      return nav;
+    };
+
+    const linkCard = card => {
+      const id = card.dataset.commentId;
+      const author = card.querySelector('.collab-comments-author')?.textContent || 'Unknown';
+      card.tabIndex = 0;
+      card.setAttribute('aria-label', `Comment by ${author}`);
+      card.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown Enter');
+      card.prepend(cardNav(id));
+      card.addEventListener('focusin', () => emphasise(id));
+      card.addEventListener('focusout', event => {
+        if (!card.contains(event.relatedTarget)) clearEmphasis();
+      });
+      card.addEventListener('click', event => {
+        if (event.target.closest('button, input, textarea, a')) return;
+        card.focus({ preventScroll: true });
+        scrollToText(id);
+      });
+      card.addEventListener('keydown', event => {
+        if (event.target !== card) return;
+        if (event.key === 'Enter' || event.key === ' ') scrollToText(id);
+        else if (event.key === 'ArrowDown') focusSibling(id, 1);
+        else if (event.key === 'ArrowUp') focusSibling(id, -1);
+        else return;
+        event.preventDefault();
+      });
+    };
+
     // ---- Rendering the tray ------------------------------------------------
 
     const replyEntry = reply => {
@@ -906,7 +985,7 @@
     };
 
     const render = () => {
-      const focus = focusedReply();
+      const focus = savedFocus();
       tray.replaceChildren();
       const placed = document.createElement('div');
       const unplaced = unplacedList();
@@ -952,6 +1031,14 @@
           }
         }
       }
+
+      // Cards placed beside their text come in text order, then the others.
+      const inTextOrder = (a, b) => a.target.compareBoundaryPoints(Range.START_TO_START, b.target);
+      cards.sort(inTextOrder);
+      placed.append(...cards.map(item => item.card));
+      const allCards = [...cards.map(item => item.card), ...unplaced.querySelectorAll('.collab-comments-card')];
+      cardOrder = allCards.map(card => card.dataset.commentId);
+      for (const card of allCards) linkCard(card);
 
       tray.append(placed);
       // The list always holds a heading and a note; show it only with cards.

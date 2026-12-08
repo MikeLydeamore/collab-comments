@@ -226,6 +226,41 @@ const checks = {
     assert.deepEqual(errors, []);
     await page.close();
   },
+
+  // Cards are reachable by keyboard and lead to their text: a focused card's
+  // text is emphasised, and the arrow keys or Previous/Next move between them.
+  async cardLinks(browser, comments) {
+    // Served out of text order: cards must still be reached in text order.
+    const { page, bridge, errors } = await open(browser, [...comments].reverse());
+    const [first, second] = comments;
+    const focused = () => page.evaluate(() => ({
+      id: document.activeElement?.dataset?.commentId ?? null,
+      emphasised: CSS.highlights.get('collab-comments-focus')?.values().next().value?.toString() ?? null,
+    }));
+    for (let presses = 0; presses < 40 && (await focused()).id === null; presses++) await page.keyboard.press('Tab');
+    assert.deepEqual(await focused(), { id: first.id, emphasised: first.selectedText });
+    await page.keyboard.press('ArrowDown');
+    assert.deepEqual(await focused(), { id: second.id, emphasised: second.selectedText });
+    const nav = label => page.locator(`[data-comment-id="${second.id}"] button[aria-label="${label}"]`);
+    assert.equal(await nav('Next comment').isDisabled(), true);
+    await nav('Previous comment').click();
+    assert.equal((await focused()).id, first.id);
+    await page.keyboard.press('ArrowUp');
+    assert.equal((await focused()).id, first.id, 'no comment before the first');
+
+    // Focus stays on the card when the tray is rebuilt.
+    bridge.bump();
+    await page.waitForTimeout(2600);
+    assert.deepEqual(await focused(), { id: first.id, emphasised: first.selectedText });
+
+    // Clicking a card's text (not its buttons) focuses it; leaving clears the emphasis.
+    await page.click(`[data-comment-id="${second.id}"] .collab-comments-body`);
+    assert.deepEqual(await focused(), { id: second.id, emphasised: second.selectedText });
+    await page.click('h1');
+    assert.equal((await focused()).emphasised, null);
+    assert.deepEqual(errors, []);
+    await page.close();
+  },
 };
 
 (async () => {

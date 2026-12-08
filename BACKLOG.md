@@ -17,14 +17,6 @@ the browser: they need the live preview bridge, which wasn't running.
 
 
 
-### Link comments and their text in both directions, including by keyboard (*from the code*)
-
-Clicking highlighted text scrolls to and flashes its card, but clicking a card
-does nothing to the text. Clicking a card should scroll its text into view and
-briefly emphasise it. The highlights are CSS Custom Highlight ranges, not
-elements, so keyboard users can't reach a comment from its text at all. Make
-cards focusable, and give keyboard users some way to move between comments
-(for example, next and previous buttons).
 
 ### Let reviewers edit their own feedback (*from the code*)
 

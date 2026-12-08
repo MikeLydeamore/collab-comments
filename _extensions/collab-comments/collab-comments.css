@@ -6,6 +6,7 @@
 .collab-comments-card.resolved::before { content: '✓ Resolved'; display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: #107c10; margin-bottom: .35rem; }
 
 .collab-comments-head { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.collab-comments-card > .collab-comments-head { padding-right: 3.3rem; }
 .collab-comments-avatar { flex: none; width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #fff; user-select: none; }
 .collab-comments-meta { display: flex; align-items: baseline; gap: .45rem; min-width: 0; }
 .collab-comments-author { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -39,7 +40,7 @@
 .collab-comments-unplaced-list { position: relative; margin-top: 1rem; }
 .collab-comments-unplaced-list h3 { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #616161; margin: 0 0 .25rem; }
 .collab-comments-unplaced-note { font-size: 12px; color: #616161; margin: 0 0 .25rem; }
-.collab-comments-unplaced-list .collab-comments-card { position: static; width: auto; margin: .5rem 0; border-color: #f2d19a; background: #fffdf7; }
+.collab-comments-unplaced-list .collab-comments-card { position: relative; top: auto; width: auto; margin: .5rem 0; border-color: #f2d19a; background: #fffdf7; }
 
 #collab-comments-message { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 1003; display: flex; align-items: baseline; gap: .5rem; max-width: min(32rem, calc(100vw - 2rem)); padding: .55rem .8rem; background: #242424; color: #fff; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, .2); font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
 #collab-comments-message .collab-comments-note-close { color: #9fd3ff; }
@@ -47,7 +48,14 @@
 
 ::highlight(collab-comments-active) { background-color: rgba(234, 179, 8, .28); }
 ::highlight(collab-comments-resolved) { background-color: rgba(128, 128, 128, .16); }
-.collab-comments-card-flash { outline: 2px solid #0f6cbd; outline-offset: 2px; }
+::highlight(collab-comments-focus) { background-color: rgba(234, 179, 8, .6); }
+.collab-comments-card-flash, .collab-comments-card:focus-visible { outline: 2px solid #0f6cbd; outline-offset: 2px; }
+.collab-comments-card:focus:not(:focus-visible) { outline: none; }
+.collab-comments-card-nav { position: absolute; top: .45rem; right: .45rem; display: flex; gap: .1rem; opacity: 0; transition: opacity .12s; }
+.collab-comments-card:hover .collab-comments-card-nav, .collab-comments-card:focus-within .collab-comments-card-nav { opacity: 1; }
+.collab-comments-card-nav button { appearance: none; background: none; border: 0; border-radius: 4px; width: 1.6rem; height: 1.6rem; padding: 0; color: #424242; font-size: 13px; cursor: pointer; }
+.collab-comments-card-nav button:hover:not(:disabled) { background: #f0f0f0; }
+.collab-comments-card-nav button:disabled { color: #c7c7c7; cursor: default; }
 
 .collab-comments-modal { border: 0; border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, .22); padding: 1rem; width: min(24rem, calc(100vw - 2rem)); font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: #242424; }
 .collab-comments-modal::backdrop { background: rgba(0, 0, 0, .28); }
@@ -91,7 +99,7 @@
    (when the window is too narrow for one) the cards stacked under the document. */
 html.collab-comments-side body { padding-right: calc(var(--collab-comments-tray-width, 21rem) + 2rem); }
 html.collab-comments-stacked #collab-comments-tray { position: static; width: auto; margin: 1rem; }
-html.collab-comments-stacked .collab-comments-card { position: static; width: auto; margin: .5rem 0; }
+html.collab-comments-stacked .collab-comments-card { position: relative; top: auto !important; width: auto; margin: .5rem 0; }
 html.collab-comments-stacked .collab-comments-unplaced-list { top: auto !important; }
 /* The reviewer's feedback bar stays in the tray's column, clear of the text, and
    the page keeps room below so cards (and the end of the text) can scroll clear of it. */

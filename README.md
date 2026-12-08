@@ -225,7 +225,11 @@ the local preview. Comments whose text can no longer be found in the page are no
 dropped: they are listed under **Comments not shown in the text** after the others.
 In the page, comments get a column of their own at the right, and the rest of the page
 (including Quarto's table of contents) is laid out beside it; when the window is too
-narrow for both, the comments are listed under the document instead. The filter is a no-op for non-HTML formats, revealjs, and other
+narrow for both, the comments are listed under the document instead. Clicking
+highlighted text shows its comment, and clicking a comment shows (and emphasises) its
+text. Comments can also be reached with Tab: on a focused comment, Enter shows its
+text, and the Up and Down arrow keys (or the comment's own arrow buttons) move to the
+previous and next comment. The filter is a no-op for non-HTML formats, revealjs, and other
 non-standard outputs should not use this integration.
 
 ## Sharing a review copy
