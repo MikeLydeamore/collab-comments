@@ -260,7 +260,19 @@ retains its Word timestamp. Imports never edit QMD,
 overwrite text, delete/resolve local threads,
 or treat Word deletions as local deletions. Comments still import when reviewers
 edited the commented text with Track Changes on: the selection is matched using the
-text as it was before their edits, which is what the QMD still contains. Replies made with Word's **Reply** button are imported as `Word import: <author>`
+text as it was before their edits, which is what the QMD still contains. Edits reviewers make with **Track Changes** on are offered as **suggested edits**.
+Each becomes a thread such as `Suggested change: “A big dog” → “A small dog”`,
+attributed to the reviewer, on the text it would replace. Because Pandoc moves the
+spaces at the edges of an edit outside it, each suggestion is widened to the unchanged
+word on each side, and adjacent insertions and deletions become one replacement.
+Importing never edits the QMD; use **Apply** on the thread to make the change. An
+edit is skipped, with its reason in the output channel, when its text is repeated or
+cannot be found in the QMD, when the QMD text has Markdown formatting, citations or
+code that Word does not show, when it adds or removes a whole paragraph, or when it is
+inside a table or other unsupported block. Importing the same document again does not
+duplicate suggestions.
+
+Replies made with Word's **Reply** button are imported as `Word import: <author>`
 replies on their comment's thread. Pandoc does not say which comment a reply
 belongs to, so the import uses where Word puts replies: a later Word comment over
 exactly the same text as an earlier one is treated as a reply to it. A reply whose

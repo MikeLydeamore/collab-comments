@@ -9,30 +9,6 @@ sharing path; the HTML copy is secondary.
 
 ## Sharing with Word reviewers
 
-### Import Word tracked changes as suggestions
-
-**Problem.** Non-expert reviewers change wording in Word with Track Changes rather
-than writing comments. Those edits are currently ignored, so the author never sees
-them.
-
-**Approach.**
-- Extract each insertion/deletion (author, date, old text, new text) from the
-  Pandoc AST, next to the comment extraction in `src/wordComments.ts`.
-- Map the old text to the QMD source with the same conservative matching used for
-  comments; reject ambiguous or unmappable edits (generated output, citations,
-  repeated text) rather than guessing.
-- Create one thread per suggestion, e.g. "Suggested by Alex: 'old' → 'new'", and
-  store the old and new text in structured form (a compatible, optional schema
-  addition in `src/model.ts`) so the next item can apply it.
-- Group adjacent insertion+deletion pairs into one replacement suggestion.
-- Show suggestions in the existing import preview, and list skipped edits with a
-  reason in the Word Import output channel.
-- Keep the import additive and idempotent: importing the same DOCX twice must not
-  duplicate suggestions (reuse the stable-ID approach used for comments).
-
-**Verify.** Unit tests for extraction, mapping, grouping and deduplication; a
-manual round trip with a real DOCX.
-
 ### Add an "Apply suggestion" action
 
 **Problem.** Without it, the author has to retype every accepted suggestion by
@@ -45,8 +21,6 @@ the text at the anchor still exactly matches the suggestion's old text; otherwis
 refuse with a clear message. After applying, resolve the thread. This keeps the rule
 that importing never edits source files on its own: every change to the source is an
 explicit action by the author.
-
-**Depends on.** Importing tracked changes as suggestions.
 
 **Verify.** Test the pure apply/refuse decision; try apply, refuse and undo in the
 Extension Development Host.

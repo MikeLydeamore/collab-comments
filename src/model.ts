@@ -23,6 +23,15 @@ export interface TrackedTextChangeData {
   newText: string;
 }
 
+/**
+ * A reviewer's proposed replacement for the thread's anchored text. Optional,
+ * so stores written before suggestions existed load unchanged.
+ */
+export interface SuggestionData {
+  previousText: string;
+  newText: string;
+}
+
 export interface CommentData {
   id: string;
   author: string;
@@ -37,6 +46,7 @@ export interface CommentData {
   replies: CommentReplyData[];
   trackedChanges: TrackedTextChangeData[];
   resolved: boolean;
+  suggestion?: SuggestionData;
 }
 
 export interface CommentStore {
@@ -144,6 +154,12 @@ function isTrackedChange(value: unknown): value is TrackedTextChangeData {
     && typeof value.newText === 'string';
 }
 
+function isSuggestion(value: unknown): value is SuggestionData {
+  return isRecord(value)
+    && typeof value.previousText === 'string'
+    && typeof value.newText === 'string';
+}
+
 function isComment(value: unknown): value is LegacyCommentData {
   if (!isRecord(value)
     || typeof value.id !== 'string'
@@ -170,6 +186,9 @@ function isComment(value: unknown): value is LegacyCommentData {
     return false;
   }
   if (value.resolved !== undefined && typeof value.resolved !== 'boolean') {
+    return false;
+  }
+  if (value.suggestion !== undefined && !isSuggestion(value.suggestion)) {
     return false;
   }
   if (value.replies !== undefined
@@ -199,7 +218,10 @@ export function parseCommentStore(raw: string): CommentStore {
       filePath: comment.filePath.replace(/\\/g, '/'),
       replies: comment.replies ?? [],
       trackedChanges: comment.trackedChanges ?? [],
-      resolved: comment.resolved ?? false
+      resolved: comment.resolved ?? false,
+      ...(comment.suggestion ? {
+        suggestion: { previousText: comment.suggestion.previousText, newText: comment.suggestion.newText }
+      } : {})
     };
   });
   return { comments };

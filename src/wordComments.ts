@@ -65,7 +65,7 @@ interface OpenComment extends Marker {
   start: number;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
@@ -85,7 +85,7 @@ function attribute(value: unknown): { classes: string[]; values: Map<string, str
   return { classes: value[1] as string[], values: new Map(value[2] as Array<[string, string]>) };
 }
 
-function normaliseAuthor(value: unknown): string {
+export function normaliseAuthor(value: unknown): string {
   const author = plain(value)?.trim();
   return author && author.length <= 256 ? author : 'Word reviewer';
 }
@@ -99,7 +99,7 @@ function normaliseTimestamp(value: unknown, fallback: string): string {
   return Number.isNaN(time) ? fallback : new Date(time).toISOString();
 }
 
-function wordTimestamp(value: unknown, fallback: string): { timestamp: string; reliable: boolean } {
+export function wordTimestamp(value: unknown, fallback: string): { timestamp: string; reliable: boolean } {
   const source = plain(value)?.trim();
   if (!source || source.length > 128) {
     return { timestamp: fallback, reliable: false };
@@ -128,7 +128,7 @@ function inlineText(inlines: unknown, depth = 0): string | undefined {
   return result;
 }
 
-function inlineToText(value: unknown, depth = 0): string | undefined {
+export function inlineToText(value: unknown, depth = 0): string | undefined {
   if (depth > MAX_PANDOC_INLINE_DEPTH) {
     return undefined;
   }
@@ -179,7 +179,7 @@ function trackedChangeKind(value: unknown): TrackedChangeKind | undefined {
     : attrs.classes.includes('deletion') ? 'deletion' : undefined;
 }
 
-function isCommentMarkerSpan(value: unknown): boolean {
+export function isCommentMarkerSpan(value: unknown): boolean {
   if (!isRecord(value) || value.t !== 'Span' || !Array.isArray(value.c)) {
     return false;
   }
@@ -271,7 +271,27 @@ function endMarker(value: unknown): string | undefined {
   return id && /^\d+$/.test(id) ? id : undefined;
 }
 
+function hasSpanClass(value: Record<string, unknown>, classes: readonly string[]): boolean {
+  if (value.t !== 'Span' || !Array.isArray(value.c)) {
+    return false;
+  }
+  const attrs = attribute(value.c[0]);
+  return !!attrs && classes.some(name => attrs.classes.includes(name));
+}
+
+const COMMENT_MARKER_CLASSES = ['comment-start', 'comment-end'] as const;
+const TRACKED_CHANGE_CLASSES = ['insertion', 'deletion'] as const;
+
 function containsCommentMarker(value: unknown): 'found' | 'absent' | 'limit' {
+  return containsSpanClass(value, COMMENT_MARKER_CLASSES);
+}
+
+/** Whether a Pandoc value holds a tracked insertion or deletion anywhere inside. */
+export function containsTrackedChange(value: unknown): 'found' | 'absent' | 'limit' {
+  return containsSpanClass(value, TRACKED_CHANGE_CLASSES);
+}
+
+function containsSpanClass(value: unknown, classes: readonly string[]): 'found' | 'absent' | 'limit' {
   const stack: unknown[] = [value];
   let visited = 0;
   while (stack.length > 0) {
@@ -291,11 +311,8 @@ function containsCommentMarker(value: unknown): 'found' | 'absent' | 'limit' {
     if (!isRecord(current)) {
       continue;
     }
-    if (current.t === 'Span' && Array.isArray(current.c)) {
-      const attrs = attribute(current.c[0]);
-      if (attrs && (attrs.classes.includes('comment-start') || attrs.classes.includes('comment-end'))) {
-        return 'found';
-      }
+    if (hasSpanClass(current, classes)) {
+      return 'found';
     }
     for (const key in current) {
       if (!Object.prototype.hasOwnProperty.call(current, key)) {
@@ -323,9 +340,11 @@ function containsNestedCommentMarker(value: unknown): 'found' | 'absent' | 'limi
   return containsCommentMarker(value.c);
 }
 
-interface BlockCollection {
+export interface BlockCollection {
   inlines: unknown[][];
   invalid: string[];
+  /** Unsupported block types (tables, code, …) that hold tracked changes. */
+  trackedInUnsupported: string[];
 }
 
 function pushBlocks(stack: unknown[], blocks: unknown): boolean {
@@ -338,17 +357,17 @@ function pushBlocks(stack: unknown[], blocks: unknown): boolean {
   return true;
 }
 
-function collectBlockInlines(blocks: unknown): BlockCollection | undefined {
+export function collectBlockInlines(blocks: unknown): BlockCollection | undefined {
   if (!Array.isArray(blocks)) {
     return undefined;
   }
   const stack: unknown[] = [];
   pushBlocks(stack, blocks);
-  const result: BlockCollection = { inlines: [], invalid: [] };
+  const result: BlockCollection = { inlines: [], invalid: [], trackedInUnsupported: [] };
   let visited = 0;
   while (stack.length > 0) {
     if (++visited > MAX_PANDOC_BLOCK_NODES) {
-      return { inlines: [], invalid: [`Pandoc block traversal exceeds ${MAX_PANDOC_BLOCK_NODES} nodes`] };
+      return { inlines: [], invalid: [`Pandoc block traversal exceeds ${MAX_PANDOC_BLOCK_NODES} nodes`], trackedInUnsupported: [] };
     }
     const block = stack.pop();
     if (!isRecord(block) || typeof block.t !== 'string') {
@@ -407,6 +426,9 @@ function collectBlockInlines(blocks: unknown): BlockCollection | undefined {
       result.invalid.push(`Pandoc ${block.t} traversal exceeds ${MAX_PANDOC_BLOCK_NODES} nodes`);
     } else if (marker === 'found') {
       result.invalid.push(`comment marker appears in unsupported ${block.t} block`);
+    }
+    if (containsTrackedChange(block) === 'found') {
+      result.trackedInUnsupported.push(block.t);
     }
   }
   return result;

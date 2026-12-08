@@ -23,6 +23,7 @@ import {
   TrackedTextChangeData
 } from './model';
 import { CommentRepository, ReloadResult } from './repository';
+import { extractWordSuggestions, prepareWordSuggestions, SuggestionCandidate } from './wordSuggestions';
 import { commentInViewport, HighlightCandidate, nearestCommentAtLine, viewportFraction } from './highlight';
 import { PanelState, WebviewSurface } from './webviewSurface';
 import { PanelRequest } from './panelProtocol';
@@ -1646,6 +1647,8 @@ async function importCommentsFromWord(): Promise<void> {
   const importTimestamp = new Date().toISOString();
   const extracted = extractWordComments(parsed, importTimestamp);
   const candidates = prepareWordImport(extracted, target.source, target.filePath, commentStore, importTimestamp);
+  const suggestionCandidates = prepareWordSuggestions(
+    extractWordSuggestions(parsed, importTimestamp), target.source, target.filePath, commentStore);
   const previewStore = wordImportStoreFingerprint(commentStore, target.filePath);
   const previewSourceHash = sourceHash(target.source);
   const summary = candidateSummary(candidates);
@@ -1654,25 +1657,48 @@ async function importCommentsFromWord(): Promise<void> {
       wordImportOutput.appendLine(`${candidate.kind}: ${candidate.reason}`);
     }
   }
+  for (const candidate of suggestionCandidates) {
+    if (candidate.kind === 'skipped') {
+      wordImportOutput.appendLine(`skipped edit${candidate.text ? ` "${candidate.text}"` : ''}: ${candidate.reason}`);
+    }
+  }
+  const newSuggestions = suggestionCandidates.filter((candidate): candidate is Extract<SuggestionCandidate, { kind: 'new' }> =>
+    candidate.kind === 'new');
+  const skippedSuggestions = suggestionCandidates.filter(candidate => candidate.kind === 'skipped').length;
+  const unchangedSuggestions = suggestionCandidates.filter(candidate => candidate.kind === 'unchanged').length;
   const safe = candidates.filter((candidate): candidate is Extract<WordImportCandidate, { kind: 'new' | 'changed' | 'reply' }> =>
     candidate.kind === 'new' || candidate.kind === 'changed' || candidate.kind === 'reply');
-  if (safe.length === 0) {
-    vscode.window.showInformationMessage(`No Word changes to import. ${summary.unchanged} unchanged; ${summary.ambiguous + summary.conflict + summary.invalid} skipped.`);
-    if (summary.ambiguous + summary.conflict + summary.invalid > 0) {wordImportOutput.show(true);}
+  const skippedCount = summary.ambiguous + summary.conflict + summary.invalid + skippedSuggestions;
+  if (safe.length === 0 && newSuggestions.length === 0) {
+    vscode.window.showInformationMessage(`No Word changes to import. ${summary.unchanged + unchangedSuggestions} unchanged; ${skippedCount} skipped.`);
+    if (skippedCount > 0) {wordImportOutput.show(true);}
     return;
   }
-  const choices = await vscode.window.showQuickPick(safe.map(candidate => ({
-    label: describeWordCandidate(candidate),
-    description: candidate.wordComment.selectedText.slice(0, 120),
-    detail: candidate.kind === 'changed' ? candidate.replyText.slice(0, 240) : candidate.wordComment.text.slice(0, 240),
-    picked: true,
-    candidate
-  })), { canPickMany: true, placeHolder: `${summary.new} new, ${summary.changed} changed and ${summary.reply} replies are safe to import` });
+  type ImportChoice = vscode.QuickPickItem & ({ candidate: typeof safe[number] } | { suggestion: typeof newSuggestions[number] });
+  const items: ImportChoice[] = [
+    ...safe.map(candidate => ({
+      label: describeWordCandidate(candidate),
+      description: candidate.wordComment.selectedText.slice(0, 120),
+      detail: candidate.kind === 'changed' ? candidate.replyText.slice(0, 240) : candidate.wordComment.text.slice(0, 240),
+      picked: true,
+      candidate
+    })),
+    ...newSuggestions.map(suggestion => ({
+      label: `Suggestion · line ${suggestion.comment.range.start.line + 1} · ${suggestion.comment.author}`,
+      description: `“${suggestion.suggestion.previousText.slice(0, 80)}” → “${suggestion.suggestion.newText.slice(0, 80)}”`,
+      picked: true,
+      suggestion
+    }))
+  ];
+  const choices = await vscode.window.showQuickPick(items, { canPickMany: true,
+    placeHolder: `${summary.new} new, ${summary.changed} changed, ${summary.reply} replies and ${newSuggestions.length} suggested edits are safe to import${skippedCount ? `; ${skippedCount} skipped (see output)` : ''}` });
   if (!choices?.length) {return;}
-  const accepted = choices.map(choice => choice.candidate);
+  const accepted = choices.flatMap(choice => 'candidate' in choice ? [choice.candidate] : []);
+  const acceptedSuggestions = choices.flatMap(choice => 'suggestion' in choice ? [choice.suggestion] : []);
+  const acceptedCount = accepted.length + acceptedSuggestions.length;
   const acceptedSummary = candidateSummary(accepted);
   const confirmed = await vscode.window.showWarningMessage(
-    `Import ${accepted.length} selected Word comment change${accepted.length === 1 ? '' : 's'}? This will not edit QMD source.`,
+    `Import ${acceptedCount} selected Word change${acceptedCount === 1 ? '' : 's'}? This will not edit QMD source; suggested edits are applied only when you choose Apply.`,
     { modal: true },
     'Import'
   );
@@ -1739,6 +1765,9 @@ async function importCommentsFromWord(): Promise<void> {
         timestamp: replyTimestamp, text: candidate.replyText });
     }
   }
+  for (const suggestion of acceptedSuggestions) {
+    next.comments.push(structuredClone(suggestion.comment));
+  }
   const previous = commentStore;
   commentStore = next;
   if (!persistComments()) {
@@ -1746,8 +1775,8 @@ async function importCommentsFromWord(): Promise<void> {
     await restoreAllThreads();
     return;
   }
-  wordImportOutput.appendLine(`Imported ${accepted.length} selected change(s): ${acceptedSummary.new} new, ${acceptedSummary.changed} changed, ${acceptedSummary.reply} replies; ${summary.unchanged} unchanged in the reviewed document.`);
-  vscode.window.showInformationMessage(`Imported ${accepted.length} Word comment change${accepted.length === 1 ? '' : 's'}.`);
+  wordImportOutput.appendLine(`Imported ${acceptedCount} selected change(s): ${acceptedSummary.new} new, ${acceptedSummary.changed} changed, ${acceptedSummary.reply} replies, ${acceptedSuggestions.length} suggested edits; ${summary.unchanged + unchangedSuggestions} unchanged in the reviewed document.`);
+  vscode.window.showInformationMessage(`Imported ${acceptedCount} Word change${acceptedCount === 1 ? '' : 's'}.${skippedCount ? ` ${skippedCount} skipped; see the Word Import output.` : ''}`);
 }
 
 class CommentsTreeProvider implements vscode.TreeDataProvider<CommentTreeItem> {
