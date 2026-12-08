@@ -15,13 +15,6 @@ These come from a review of `_extensions/collab-comments/collab-comments.js` and
 comments) and using it in Chrome. Items marked *from the code* were not seen in
 the browser: they need the live preview bridge, which wasn't running.
 
-### The new-comment dialog hides the text being commented on
-
-The modal dialog darkens the page and doesn't repeat the selection, so a
-reviewer writing a comment or suggestion can't see what they selected. Quote the
-selected text (shortened if long) at the top of the dialog. A suggestion already
-pre-fills the replacement box, so this matters most for comments and replies.
-
 ### Typed text is lost when the panel re-renders in live preview (*from the code*)
 
 `render()` empties and rebuilds the whole tray. It runs on every window `resize`

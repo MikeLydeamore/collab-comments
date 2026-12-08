@@ -112,6 +112,18 @@
       return header;
     };
 
+    // The text a dialog is about, quoted at its top because the dialog's
+    // backdrop hides the page. Long selections keep their start and end.
+    const QUOTE_LIMIT = 240;
+    const selectionQuote = value => {
+      let shown = (value || '').replace(/\s+/g, ' ').trim();
+      if (!shown) return null;
+      if (shown.length > QUOTE_LIMIT) shown = `${shown.slice(0, 160).trimEnd()} … ${shown.slice(-60).trimStart()}`;
+      const quote = text('blockquote', shown, 'collab-comments-modal-quote');
+      quote.setAttribute('aria-label', 'Selected text');
+      return quote;
+    };
+
     // ---- Document text and anchoring --------------------------------------
 
     const outputSelector = '.cell-output, .cell-output-display, .cell-output-stdout, .cell-output-stderr, .code-output';
@@ -318,7 +330,10 @@
       const footer = document.createElement('div');
       footer.className = 'collab-comments-modal-footer';
       footer.append(button('Cancel', () => box.close(), 'ghost'), button('Comment', submit));
-      box.append(text('h3', 'New comment'), head(author.value || '', ''), author, body, footer);
+      box.append(text('h3', 'New comment'), head(author.value || '', ''));
+      const quote = selectionQuote(selected.text);
+      if (quote) box.append(quote);
+      box.append(author, body, footer);
       author.addEventListener('input', () => {
         box.querySelector('.collab-comments-head').replaceWith(head(author.value || '', ''));
       });
@@ -580,7 +595,10 @@
       const saveLabel = kind === 'suggestion' ? 'Suggest' : kind === 'reply' ? 'Reply' : 'Comment';
       footer.append(button('Cancel', () => box.close(), 'ghost'), button(saveLabel, save));
       const title = kind === 'suggestion' ? 'Suggest a change' : kind === 'reply' ? 'Reply' : 'New comment';
-      box.append(text('h3', title), author);
+      box.append(text('h3', title));
+      const quote = selectionQuote(selected?.text);
+      if (quote) box.append(quote);
+      box.append(author);
       if (kind === 'suggestion') {
         box.append(text('label', 'Replace the selected text with:', 'collab-comments-modal-label'), replacement);
       }
@@ -761,7 +779,7 @@
       if (reviewing) {
         const actions = document.createElement('div');
         actions.className = 'collab-comments-actions';
-        actions.append(button('Reply', () => feedbackModal('reply', { threadId: comment.id })));
+        actions.append(button('Reply', () => feedbackModal('reply', { threadId: comment.id, text: comment.selectedText })));
         card.append(actions);
       }
       return card;

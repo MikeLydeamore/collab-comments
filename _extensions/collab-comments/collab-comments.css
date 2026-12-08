@@ -52,6 +52,7 @@
 .collab-comments-modal::backdrop { background: rgba(0, 0, 0, .28); }
 .collab-comments-modal h3 { margin: 0 0 .75rem; font-size: 15px; font-weight: 600; }
 .collab-comments-modal h3 + .collab-comments-head { margin-bottom: .75rem; }
+.collab-comments-modal-quote { margin: 0 0 .75rem; padding: .35rem .6rem; border-left: 3px solid rgba(234, 179, 8, .8); background: rgba(234, 179, 8, .1); border-radius: 0 4px 4px 0; color: #424242; font-style: italic; white-space: normal; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; }
 .collab-comments-modal input, .collab-comments-modal textarea { display: block; box-sizing: border-box; width: 100%; font: inherit; font-size: 13px; padding: .42rem .55rem; border: 1px solid #d1d1d1; border-radius: 4px; margin-bottom: .65rem; background: #fff; color: inherit; resize: vertical; }
 .collab-comments-modal input:focus, .collab-comments-modal textarea:focus { outline: none; border-color: #0f6cbd; box-shadow: 0 0 0 1px #0f6cbd; }
 .collab-comments-modal-footer { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .15rem; }
