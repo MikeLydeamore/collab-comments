@@ -192,5 +192,3 @@ port), so decide on the approach first.
 - Word import cancels with "store changed during review" if a commented file is
   edited while the import's selection list is open, because the edit updates
   stored ranges and fails the `JSON.stringify` comparison.
-- Errors thrown while refreshing the bridge's connection file (the `setInterval` in
-  `QuartoPreviewBridge.start`) are neither caught nor reported.

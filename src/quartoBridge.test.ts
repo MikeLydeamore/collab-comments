@@ -142,3 +142,31 @@ test('dispatches each supported bridge action discriminator', async () => {
   }
   assert.deepEqual(actions.map(action => action.type), values.map(action => action.type));
 });
+
+test('reports a failing descriptor refresh once and again on recovery', { skip: process.platform === 'win32' }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'collab-comments-bridge-'));
+  const runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'collab-comments-runtime-'));
+  temporaryDirectories.push(root, runtime);
+  const previousRuntime = process.env.XDG_RUNTIME_DIR;
+  process.env.XDG_RUNTIME_DIR = runtime;
+  try {
+    const reports: (string | undefined)[] = [];
+    const bridge = new QuartoPreviewBridge(root, {
+      state: async () => { throw new Error('unused'); },
+      action: async () => { throw new Error('unused'); },
+      heartbeatStatus: error => { reports.push(error?.message); }
+    });
+    bridges.push(bridge);
+    await bridge.start();
+    const directory = path.dirname(bridge.descriptorPathForTesting()!);
+    fs.chmodSync(directory, 0o777);
+    assert.doesNotThrow(() => bridge.refreshDescriptorForTesting());
+    assert.doesNotThrow(() => bridge.refreshDescriptorForTesting());
+    assert.deepEqual(reports, ['Preview descriptor directory permissions are unsafe.']);
+    fs.chmodSync(directory, 0o700);
+    bridge.refreshDescriptorForTesting();
+    assert.deepEqual(reports, ['Preview descriptor directory permissions are unsafe.', undefined]);
+  } finally {
+    if (previousRuntime === undefined) {delete process.env.XDG_RUNTIME_DIR;} else {process.env.XDG_RUNTIME_DIR = previousRuntime;}
+  }
+});

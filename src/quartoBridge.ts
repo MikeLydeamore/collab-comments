@@ -33,6 +33,8 @@ export type QuartoAction =
 export interface QuartoBridgeCallbacks {
   state(filePath: string): Promise<QuartoBridgeState>;
   action(filePath: string, action: QuartoAction): Promise<QuartoBridgeState | { status: string }>;
+  /** Reports a failed descriptor refresh once, and again with undefined once it recovers. */
+  heartbeatStatus?(error: Error | undefined): void;
 }
 
 export interface PreviewDescriptor {
@@ -50,6 +52,7 @@ export class QuartoPreviewBridge {
   private token = randomBytes(32).toString('base64url');
   private queue = Promise.resolve();
   private heartbeat: NodeJS.Timeout | undefined;
+  private heartbeatFailing = false;
   private readonly capabilities = new Map<string, { filePath: string; expiresAt: number }>();
 
   constructor(private readonly workspacePath: string, private readonly callbacks: QuartoBridgeCallbacks) {}
@@ -62,7 +65,7 @@ export class QuartoPreviewBridge {
     });
     try {
       this.writeDescriptor();
-      this.heartbeat = setInterval(() => this.writeDescriptor(), 15_000);
+      this.heartbeat = setInterval(() => this.refreshDescriptor(), 15_000);
     } catch (error) {
       await new Promise<void>(resolve => this.server?.close(() => resolve()));
       this.server = undefined;
@@ -84,6 +87,29 @@ export class QuartoPreviewBridge {
   /** Exposed only for the Node transport tests; descriptors remain 0600. */
   descriptorPathForTesting(): string | undefined {
     return this.descriptorPath;
+  }
+
+  /** Exposed only for the Node transport tests, which cannot wait for the interval. */
+  refreshDescriptorForTesting(): void {
+    this.refreshDescriptor();
+  }
+
+  private refreshDescriptor(): void {
+    try {
+      this.writeDescriptor();
+    } catch (error) {
+      // A throw inside setInterval would surface as an uncaught exception.
+      // Report the first failure only; the next tick retries.
+      if (!this.heartbeatFailing) {
+        this.heartbeatFailing = true;
+        this.callbacks.heartbeatStatus?.(error instanceof Error ? error : new Error(String(error)));
+      }
+      return;
+    }
+    if (this.heartbeatFailing) {
+      this.heartbeatFailing = false;
+      this.callbacks.heartbeatStatus?.(undefined);
+    }
   }
 
   private writeDescriptor(): void {

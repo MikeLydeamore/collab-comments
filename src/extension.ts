@@ -149,7 +149,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (vscode.env.remoteName === undefined) {
       quartoBridge = new QuartoPreviewBridge(workspaceFolder.uri.fsPath, {
         state: bridgeState,
-        action: bridgeAction
+        action: bridgeAction,
+        heartbeatStatus: error => {
+          if (error) {
+            void vscode.window.showWarningMessage(`Collab Comments could not refresh the Quarto preview connection file; previews may stop connecting: ${error.message}`);
+          } else {
+            void vscode.window.showInformationMessage('Collab Comments Quarto preview connection restored.');
+          }
+        }
       });
       try {
         await quartoBridge.start();
