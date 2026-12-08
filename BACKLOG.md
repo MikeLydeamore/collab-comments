@@ -15,14 +15,6 @@ These come from a review of `_extensions/collab-comments/collab-comments.js` and
 comments) and using it in Chrome. Items marked *from the code* were not seen in
 the browser: they need the live preview bridge, which wasn't running.
 
-### Typed text is lost when the panel re-renders in live preview (*from the code*)
-
-`render()` empties and rebuilds the whole tray. It runs on every window `resize`
-and whenever the 2-second state poll returns a change. In live preview the reply
-box is an `<input>` inside each card, so a half-typed reply disappears when
-either happens. Keep in-progress input across renders: update cards in place, or
-save and restore the input's value and focus. Also debounce the resize handler.
-Reviewer mode is not affected because its dialogs live outside the tray.
 
 ### Add comments the same way in live preview and reviewer mode (*from the code*)
 

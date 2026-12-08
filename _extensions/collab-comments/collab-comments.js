@@ -278,8 +278,9 @@
 
     // ---- Live preview: actions sent to VS Code -----------------------------
 
+    // Send an action; resolves to true when VS Code accepted it.
     const call = async action => {
-      if (!live()) return;
+      if (!live()) return false;
       try {
         const response = await fetch(`${bridge.endpoint}/v1/actions?filePath=${encodeURIComponent(bridge.filePath)}`, {
           method: 'POST',
@@ -292,19 +293,46 @@
           bridge = undefined;
           await bootstrap(inputFile);
           window.alert('Preview access was renewed. Please repeat the action.');
-          return;
+          return false;
         }
         if (!response.ok) {
           window.alert(result.error || 'Preview comment action was rejected.');
-          return;
+          return false;
         }
         if (result.comments) {
           state = result;
           render();
         }
+        return true;
       } catch {
         window.alert('Preview bridge is unavailable. Refresh after VS Code reconnects.');
+        return false;
       }
+    };
+
+    // Replies being typed in live preview, by thread. The tray is rebuilt on
+    // every state change and resize, so the inputs themselves do not last.
+    const replyDrafts = new Map();
+
+    // Which reply input had focus (and where its caret was) before a rebuild.
+    const focusedReply = () => {
+      const active = document.activeElement;
+      if (!active || !tray.contains(active) || !active.matches('.collab-comments-reply-row input')) return null;
+      return {
+        threadId: active.closest('[data-comment-id]')?.dataset.commentId,
+        start: active.selectionStart,
+        end: active.selectionEnd,
+        direction: active.selectionDirection,
+      };
+    };
+
+    const restoreFocus = saved => {
+      if (!saved?.threadId) return;
+      const card = tray.querySelector(`[data-comment-id="${CSS.escape(saved.threadId)}"]`);
+      const input = card?.querySelector('.collab-comments-reply-row input');
+      if (!input) return;
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(saved.start, saved.end, saved.direction);
     };
 
     const modal = selected => {
@@ -367,9 +395,22 @@
       replyRow.className = 'collab-comments-reply-row';
       const reply = document.createElement('input');
       reply.placeholder = 'Reply…';
-      const send = button('Reply', () => {
-        if (!reply.value.trim()) return;
-        call({ type: 'reply', threadId: comment.id, author: state.author || 'Anonymous', text: reply.value.trim() });
+      reply.value = replyDrafts.get(comment.id) || '';
+      reply.addEventListener('input', () => {
+        if (reply.value) replyDrafts.set(comment.id, reply.value);
+        else replyDrafts.delete(comment.id);
+      });
+      const send = button('Reply', async () => {
+        const draft = reply.value;
+        if (!draft.trim()) return;
+        // Clear the draft first so the rebuilt tray shows an empty box; put
+        // it back if VS Code refused the reply and nothing new was typed.
+        replyDrafts.delete(comment.id);
+        const sent = await call({ type: 'reply', threadId: comment.id, author: state.author || 'Anonymous', text: draft.trim() });
+        if (!sent && !replyDrafts.has(comment.id)) {
+          replyDrafts.set(comment.id, draft);
+          render();
+        }
       });
       reply.addEventListener('keydown', event => {
         if (event.key === 'Enter') send.click();
@@ -796,6 +837,7 @@
     };
 
     const render = () => {
+      const focus = focusedReply();
       tray.replaceChildren();
       const placed = document.createElement('div');
       const unplaced = unplacedList();
@@ -850,6 +892,7 @@
         const unplacedCount = unplaced.querySelectorAll('.collab-comments-card:not(.collab-comments-mine)').length;
         note(cards.length - mineRanges.length, unplacedCount);
       }
+      restoreFocus(focus);
       placeTray(cards.length > 0 || showUnplaced);
       layout(cards, showUnplaced ? unplaced : undefined);
       paintHighlights(activeRanges, resolvedRanges, mineRanges);
@@ -959,7 +1002,11 @@
         }
       });
     }
-    window.addEventListener('resize', render);
+    let resizeTimer = 0;
+    window.addEventListener('resize', () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(render, 150);
+    });
     render();
     window.setInterval(refresh, 2000);
   };

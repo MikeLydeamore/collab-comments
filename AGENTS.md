@@ -37,7 +37,8 @@ limited to QMD files in the first open workspace folder.
 - `_extensions/collab-comments/`: authored Quarto Lua filter and browser assets.
 - `tests/quarto/verify.sh`: end-to-end Quarto rendering and security smoke checks;
   `browser-check.js` and `feedback-check.js` drive rendered copies with Playwright
-  when it is installed.
+  when it is installed, and `live-check.js` drives live preview mode against a fake
+  bridge.
 - `tests/fixtures/`: Word-style DOCX fixtures, their Pandoc JSON, and the scripts
   that build them.
 - `example.qmd` and `demo-long.qmd`: manual/demo documents; their HTML and support

@@ -107,6 +107,17 @@ else assert.equal(result.note, null);
 NODE
 }
 
+# Drive live preview mode against a fake bridge (see live-check.js).
+assert_live_preview() {
+  local status=0
+  node tests/quarto/live-check.js "$1" || status=$?
+  if [ "$status" -eq 3 ]; then
+    echo 'Skipping live preview browser check: Playwright is not installed.'
+    return 0
+  fi
+  test "$status" -eq 0
+}
+
 assert_feedback_flow() {
   local status=0
   node tests/quarto/feedback-check.js "$1" "$2" "$3" "$check_root/feedback.json" > "$check_root/feedback-result.json" || status=$?
@@ -516,6 +527,26 @@ EOF
 (cd "$check_root" && quarto render unplaceable.qmd --to html)
 rg -Fq 'About deleted text' "$check_root/unplaceable.html"
 assert_browser_placement "$check_root/unplaceable.html" '["placed-id"]' '["gone-id"]'
+
+# Live preview behaviour, with the page pointed at a fake bridge.
+cat > "$check_root/live.qmd" <<'EOF'
+---
+title: Live preview fixture
+filters: [collab-comments]
+collab-comments:
+  export: true
+  reviewer-note: false
+---
+
+The first paragraph has a commented phrase in it.
+
+A second paragraph carries another remark worth discussing.
+EOF
+cat > "$check_root/.comments/collab-comments.json" <<'EOF'
+{"comments":[{"id":"live-one","author":"Tester","timestamp":"2026-01-01T00:00:00.000Z","text":"First thread","filePath":"live.qmd","range":{"start":{"line":8,"character":20},"end":{"line":8,"character":36}},"selectedText":"commented phrase","contextBefore":"The first paragraph has a ","contextAfter":" in it.","replies":[],"trackedChanges":[],"resolved":false},{"id":"live-two","author":"Tester","timestamp":"2026-01-01T00:00:00.000Z","text":"Second thread","filePath":"live.qmd","range":{"start":{"line":10,"character":28},"end":{"line":10,"character":42}},"selectedText":"another remark","contextBefore":"A second paragraph carries ","contextAfter":" worth discussing.","replies":[],"trackedChanges":[],"resolved":false}]}
+EOF
+(cd "$check_root" && quarto render live.qmd --to html)
+assert_live_preview "$check_root/live.html"
 
 # "Share for review" renders: the extension adds its bundled filter on the
 # command line when the document does not list it, and turns on the copy's
