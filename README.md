@@ -118,12 +118,13 @@ Or edit `settings.json`:
 ```
 
 `commentTracker.scrollSyncPanel` (on by default) scrolls the Discussion panel and
-the editor together. Cards are placed using the editor's font size, line height and
-word wrap settings. VS Code does not tell extensions where wrapped lines break, so
-with `editor.wordWrap` set to `on` the panel assumes about 100 characters per row;
-cards next to long wrapped paragraphs can sit a little above or below their text.
-Setting `editor.wordWrap` to `off` or `wordWrapColumn` makes the alignment closer.
-Folded regions are not accounted for.
+the editor together. Cards are placed level with the wrapped row their comment
+starts on, using the editor's font size, line height and word wrap settings. VS Code
+does not tell extensions where it wraps lines, so with `editor.wordWrap` set to `on`
+the panel simulates the wrapping and learns the editor's width as you scroll through
+wrapped paragraphs; until then it assumes about 100 characters per row. Proportional
+fonts and folded regions are not accounted for, so cards can sit slightly off in
+those cases.
 
 `commentTracker.shareReviewerNote` (on by default) adds a short note for reviewers
 to copies made with **Share for Review** (see [Sharing a review copy](#sharing-a-review-copy)).

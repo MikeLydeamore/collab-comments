@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { randomBytes } from 'crypto';
-import { PanelGeometry } from './highlight';
+import { PanelGeometry } from './panelGeometry';
 import { CommentData } from './model';
 import { PanelRequest, parsePanelRequest } from './panelProtocol';
 
@@ -9,7 +9,7 @@ export interface PanelState {
   showResolved: boolean;
   comments: CommentData[];
   geometry: PanelGeometry | null;
-  topLine: number;
+  topRow: number;
 }
 
 export class WebviewSurface implements vscode.WebviewViewProvider {
@@ -57,11 +57,11 @@ export class WebviewSurface implements vscode.WebviewViewProvider {
   }
 
   /**
-   * Scrolls the panel so the editor's top visible line sits at its top,
+   * Scrolls the panel so the editor's top visible row sits at its top,
    * resending the line geometry only when it has changed.
    */
-  anchor(topLine: number, geometry: PanelGeometry | null): void {
-    const message: Record<string, unknown> = { type: 'anchor', topLine };
+  anchor(topRow: number, geometry: PanelGeometry | null): void {
+    const message: Record<string, unknown> = { type: 'anchor', topRow };
     if (geometry?.key !== this.sentGeometryKey) {
       message.geometry = geometry;
       this.sentGeometryKey = geometry?.key;

@@ -179,7 +179,7 @@
     "watch-tests": "tsc -p . -w --outDir out",
     "pretest": "npm run compile-tests && npm run compile && npm run lint",
     "lint": "eslint src --ext ts",
-    "test": "npm run compile-tests && node --test out/anchors.test.js out/repository.test.js out/quartoMapping.test.js out/quartoBridge.test.js out/reviewPanel.test.js out/shareReport.test.js out/wordComments.test.js out/wordSuggestions.test.js out/suggestions.test.js out/webFeedback.test.js",
+    "test": "npm run compile-tests && node --test out/anchors.test.js out/repository.test.js out/quartoMapping.test.js out/quartoBridge.test.js out/reviewPanel.test.js out/panelGeometry.test.js out/shareReport.test.js out/wordComments.test.js out/wordSuggestions.test.js out/suggestions.test.js out/webFeedback.test.js",
     "test:quarto": "bash tests/quarto/verify.sh",
     "test:extension": "vscode-test"
   },

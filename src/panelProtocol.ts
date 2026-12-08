@@ -7,7 +7,10 @@ export type PanelRequest =
   | { type: 'merge-tracked-changes'; commentId: string }
   | { type: 'apply-suggestion'; commentId: string }
   | { type: 'show-resolved'; visible: boolean }
-  | { type: 'reveal-line'; line: number };
+  | { type: 'reveal-line'; line: number; row: number };
+
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 export function parsePanelRequest(data: unknown): PanelRequest | undefined {
   if (typeof data !== 'object' || data === null) {
@@ -42,10 +45,12 @@ export function parsePanelRequest(data: unknown): PanelRequest | undefined {
       return typeof request.visible === 'boolean'
         ? { type: 'show-resolved', visible: request.visible }
         : undefined;
-    case 'reveal-line':
-      return Number.isSafeInteger(request.line) && (request.line as number) >= 0
-        ? { type: 'reveal-line', line: request.line as number }
+    case 'reveal-line': {
+      const row = request.row ?? 0;
+      return isCount(request.line) && isCount(row)
+        ? { type: 'reveal-line', line: request.line, row }
         : undefined;
+    }
     default:
       return undefined;
   }

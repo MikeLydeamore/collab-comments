@@ -24,7 +24,9 @@ limited to QMD files in the first open workspace folder.
 - `src/quartoBridge.ts`: authenticated loopback HTTP bridge and temporary descriptor.
 - `src/panelProtocol.ts`: validation for messages received from the webview.
 - `src/webviewSurface.ts`: VS Code host for the Discussion webview.
-- `src/highlight.ts`: pure helpers for editor/panel highlighting and scroll sync.
+- `src/highlight.ts`: pure helpers for editor/panel highlighting.
+- `src/panelGeometry.ts`: simulated word wrapping and line geometry that align
+  Discussion cards with their text.
 - `src/wordComments.ts`: Word import: comment and reply extraction from Pandoc
   JSON (read with `--track-changes=all`) and import reconciliation.
 - `src/wordSuggestions.ts`: Word tracked insertions/deletions as suggested edits.

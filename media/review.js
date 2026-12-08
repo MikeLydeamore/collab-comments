@@ -8,7 +8,8 @@
   let pivotId = null;
   // Line geometry from the host; null falls back to a plain stacked list.
   let geometry = null;
-  let topLine = 0;
+  let topRow = 0;
+  let scrollFrame = 0;
   // While the reader scrolls the panel itself, the editor follows the panel instead.
   let userScrollUntil = 0;
   let pointerHeld = false;
@@ -166,24 +167,35 @@
 
   const scroller = () => document.getElementById('cards');
 
-  const lineY = line => {
+  const rowY = row => row * geometry.lineHeight;
+
+  const totalRows = () => geometry.rowOffsets[geometry.rowOffsets.length - 1];
+
+  const cardAnchor = card => {
+    const anchor = geometry.anchors[card.dataset.commentId];
+    if (anchor !== undefined) {
+      return rowY(anchor);
+    }
     const rows = geometry.rowOffsets;
-    return rows[Math.min(Math.max(0, line), rows.length - 1)] * geometry.lineHeight;
+    return rowY(rows[Math.min(Number(card.dataset.line), rows.length - 1)]);
   };
 
-  const lineAtY = y => {
+  // The line and wrapped row within it at a panel scroll position.
+  const positionAtY = y => {
     const rows = geometry.rowOffsets;
+    const row = Math.max(0, Math.floor(y / geometry.lineHeight));
     let low = 0;
     let high = rows.length - 2;
     while (low < high) {
       const middle = Math.ceil((low + high) / 2);
-      if (rows[middle] * geometry.lineHeight <= y) {
+      if (rows[middle] <= row) {
         low = middle;
       } else {
         high = middle - 1;
       }
     }
-    return Math.max(0, low);
+    const line = Math.max(0, low);
+    return { line, row: Math.max(0, row - rows[line]) };
   };
 
   // Word-style margin: cards sit level with their text and are pushed apart
@@ -226,7 +238,7 @@
     }
     const items = cards.map(card => ({
       card,
-      anchor: lineY(Number(card.dataset.line)),
+      anchor: cardAnchor(card),
       height: card.offsetHeight
     }));
     const pivot = items.findIndex(item => item.card.dataset.commentId === pivotId);
@@ -236,16 +248,43 @@
     });
     const last = items.length ? tops[items.length - 1] + items[items.length - 1].height : 0;
     // Like the editor, allow scrolling until the last line reaches the top.
-    const documentHeight = lineY(Infinity) + Math.max(0, host.clientHeight - geometry.lineHeight);
+    const documentHeight = rowY(totalRows()) + Math.max(0, host.clientHeight - geometry.lineHeight);
     track.style.height = `${Math.max(documentHeight, last + CARD_GAP)}px`;
   };
 
-  const followEditor = () => {
+  const userScrolling = () => pointerHeld || Date.now() < userScrollUntil;
+
+  // Eases toward the editor's position so row-by-row updates scroll smoothly;
+  // large jumps (navigation, file switches) land at once.
+  const stepScroll = () => {
+    scrollFrame = 0;
     const host = scroller();
-    if (!host || !geometry || Date.now() < userScrollUntil || pointerHeld) {
+    if (!host || !geometry || userScrolling()) {
       return;
     }
-    host.scrollTop = lineY(topLine);
+    const target = Math.min(rowY(topRow), host.scrollHeight - host.clientHeight);
+    const distance = target - host.scrollTop;
+    if (Math.abs(distance) < 1 || Math.abs(distance) > host.clientHeight) {
+      host.scrollTop = target;
+      return;
+    }
+    host.scrollTop += distance * 0.35;
+    scrollFrame = requestAnimationFrame(stepScroll);
+  };
+
+  const followEditor = (animate = true) => {
+    if (!animate) {
+      cancelAnimationFrame(scrollFrame);
+      scrollFrame = 0;
+      const host = scroller();
+      if (host && geometry && !userScrolling()) {
+        host.scrollTop = rowY(topRow);
+      }
+      return;
+    }
+    if (!scrollFrame) {
+      scrollFrame = requestAnimationFrame(stepScroll);
+    }
   };
 
   const markUserScroll = () => {
@@ -253,7 +292,7 @@
   };
 
   const onPanelScroll = () => {
-    if (!geometry || (Date.now() >= userScrollUntil && !pointerHeld)) {
+    if (!geometry || !userScrolling()) {
       return;
     }
     markUserScroll();
@@ -261,9 +300,10 @@
       revealFrame = requestAnimationFrame(() => {
         revealFrame = 0;
         const host = scroller();
-        if (host) {
-          topLine = lineAtY(host.scrollTop);
-          post({ type: 'reveal-line', line: topLine });
+        if (host && geometry) {
+          const position = positionAtY(host.scrollTop);
+          topRow = geometry.rowOffsets[position.line] + position.row;
+          post({ type: 'reveal-line', line: position.line, row: position.row });
         }
       });
     }
@@ -337,8 +377,8 @@
     app.append(host);
     watchScroller(host);
     layout();
-    if (geometry && Date.now() >= userScrollUntil) {
-      followEditor();
+    if (geometry && !userScrolling()) {
+      followEditor(false);
     } else {
       host.scrollTop = previousScroll;
     }
@@ -353,14 +393,14 @@
         comments: message.comments
       };
       geometry = message.geometry || null;
-      topLine = message.topLine || 0;
+      topRow = message.topRow || 0;
       render();
     } else if (message.type === 'anchor') {
       if (message.geometry !== undefined) {
         geometry = message.geometry || null;
         layout();
       }
-      topLine = message.topLine;
+      topRow = message.topRow;
       followEditor();
     } else if (message.type === 'highlight') {
       activeCommentId = message.commentId;
@@ -386,7 +426,7 @@
   // Card heights change with the panel width, and the scroll range with its height.
   new ResizeObserver(() => {
     layout();
-    followEditor();
+    followEditor(false);
   }).observe(document.getElementById('app'));
 
   render();
