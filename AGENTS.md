@@ -25,9 +25,19 @@ limited to QMD files in the first open workspace folder.
 - `src/panelProtocol.ts`: validation for messages received from the webview.
 - `src/webviewSurface.ts`: VS Code host for the Discussion webview.
 - `src/highlight.ts`: pure helpers for editor/panel highlighting and scroll sync.
+- `src/wordComments.ts`: Word import: comment and reply extraction from Pandoc
+  JSON (read with `--track-changes=all`) and import reconciliation.
+- `src/wordSuggestions.ts`: Word tracked insertions/deletions as suggested edits.
+- `src/suggestions.ts`: the pure apply/refuse decision for suggestion threads.
+- `src/webFeedback.ts`: validation and import of web review copy feedback files.
+- `src/shareReport.ts`: parses the filter's Share for Review output.
 - `media/review.js` and `media/review.css`: authored Discussion webview client assets.
 - `_extensions/collab-comments/`: authored Quarto Lua filter and browser assets.
-- `tests/quarto/verify.sh`: end-to-end Quarto rendering and security smoke checks.
+- `tests/quarto/verify.sh`: end-to-end Quarto rendering and security smoke checks;
+  `browser-check.js` and `feedback-check.js` drive rendered copies with Playwright
+  when it is installed.
+- `tests/fixtures/`: Word-style DOCX fixtures, their Pandoc JSON, and the scripts
+  that build them.
 - `example.qmd` and `demo-long.qmd`: manual/demo documents; their HTML and support
   directories are rendered artifacts checked into the repository.
 
