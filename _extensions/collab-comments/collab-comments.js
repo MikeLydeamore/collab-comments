@@ -45,6 +45,8 @@
     let menu;
     let refreshing = false;
     let layoutFrame = 0;
+    // Room kept free at the bottom of the window for the reviewer's feedback bar.
+    let barSpace = 0;
     const commentRanges = new Map();
 
     // ---- Small DOM helpers -------------------------------------------------
@@ -423,7 +425,13 @@
           item.card.style.top = `${cardTop}px`;
           bottom = cardTop + item.card.offsetHeight;
         }
-        if (unplaced) unplaced.style.top = `${bottom + 16}px`;
+        let end = bottom;
+        if (unplaced) {
+          unplaced.style.top = `${bottom + 16}px`;
+          end = bottom + 16 + unplaced.offsetHeight;
+        }
+        // Let the page scroll far enough for the last card to clear the bar.
+        tray.style.minHeight = barSpace ? `${end + barSpace}px` : '';
       });
     };
 
@@ -485,9 +493,16 @@
       render();
     };
 
-    const addFeedback = item => changeFeedback(() => {
-      feedback.items.push({ id: newId(), timestamp: new Date().toISOString(), ...item });
-    });
+    // Bring a card into view once layout has placed it.
+    const revealAfterLayout = id => requestAnimationFrame(() => revealCard(id));
+
+    const addFeedback = item => {
+      const id = newId();
+      changeFeedback(() => {
+        feedback.items.push({ id, timestamp: new Date().toISOString(), ...item });
+      });
+      revealAfterLayout(item.type === 'reply' ? item.threadId : id);
+    };
 
     const removeFeedback = id => changeFeedback(() => {
       feedback.items = feedback.items.filter(item => item.id !== id);
@@ -637,6 +652,9 @@
         bar.append(text('span', 'This browser will not keep your feedback if you close the page: download it first.', 'collab-comments-feedback-warning'));
       }
       document.body.append(bar);
+      barSpace = bar.offsetHeight + 24;
+      document.documentElement.style.setProperty('--collab-comments-bar-space', `${barSpace}px`);
+      document.documentElement.classList.add('collab-comments-reviewing');
     };
 
     let selectionTools;

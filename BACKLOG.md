@@ -15,13 +15,6 @@ These come from a review of `_extensions/collab-comments/collab-comments.js` and
 comments) and using it in Chrome. Items marked *from the code* were not seen in
 the browser: they need the live preview bridge, which wasn't running.
 
-### The feedback bar covers comment cards
-
-In reviewer mode, the fixed "Your feedback … / Download my feedback" bar at the
-bottom right sits on top of the cards in that corner, including a reviewer's own
-newly added card and its Delete button. Move it out of the tray's column, or
-leave space for it at the bottom of the tray.
-
 ### The new-comment dialog hides the text being commented on
 
 The modal dialog darkens the page and doesn't repeat the selection, so a

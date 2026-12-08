@@ -86,3 +86,8 @@ html.collab-comments-side body { padding-right: calc(var(--collab-comments-tray-
 html.collab-comments-stacked #collab-comments-tray { position: static; width: auto; margin: 1rem; }
 html.collab-comments-stacked .collab-comments-card { position: static; width: auto; margin: .5rem 0; }
 html.collab-comments-stacked .collab-comments-unplaced-list { top: auto !important; }
+/* The reviewer's feedback bar stays in the tray's column, clear of the text, and
+   the page keeps room below so cards (and the end of the text) can scroll clear of it. */
+html.collab-comments-side #collab-comments-feedback-bar { width: var(--collab-comments-tray-width, 21rem); max-width: none; box-sizing: border-box; }
+html.collab-comments-reviewing { scroll-padding-bottom: var(--collab-comments-bar-space, 0px); }
+html.collab-comments-reviewing body { padding-bottom: var(--collab-comments-bar-space, 0px); }
