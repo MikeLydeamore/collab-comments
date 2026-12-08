@@ -258,7 +258,9 @@ activity from a current export is treated as a Word edit. A changed-version repl
 timestamped as a new import event after existing thread activity; a new Word thread
 retains its Word timestamp. Imports never edit QMD,
 overwrite text, delete/resolve local threads,
-or treat Word deletions as local deletions. Word-native replies and resolved state
+or treat Word deletions as local deletions. Comments still import when reviewers
+edited the commented text with Track Changes on: the selection is matched using the
+text as it was before their edits, which is what the QMD still contains. Word-native replies and resolved state
 are currently flattened/ignored because Pandoc's portable comment representation
 does not expose a reliable relationship model; direct OOXML parsing is intentionally
 not used. Detailed safe-skip diagnostics are available in the **Collab Comments:

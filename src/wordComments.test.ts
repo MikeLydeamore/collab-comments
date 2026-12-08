@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import test from 'node:test';
 import { CommentData, CommentStore } from './model';
 import {
@@ -438,4 +440,39 @@ test('import store fingerprint ignores edits to other files but not to the targe
   const targetReplied = structuredClone(store);
   targetReplied.comments[0].replies.push({ id: 'r', author: 'Bob', timestamp: '2026-08-30T00:00:00.000Z', text: 'Reply' });
   assert.notEqual(wordImportStoreFingerprint(targetReplied, 'document.qmd'), fingerprint);
+});
+
+function trackedChangesFixture(): unknown {
+  // Pandoc JSON for tests/fixtures/word-tracked-changes.docx, read with
+  // --track-changes=all as the Word import does.
+  const fixture = path.join(__dirname, '..', 'tests', 'fixtures', 'word-tracked-changes.json');
+  return JSON.parse(fs.readFileSync(fixture, 'utf8'));
+}
+
+test('reads comments through reviewers\' tracked insertions and deletions', () => {
+  const extracted = extractWordComments(trackedChangesFixture(), '2026-03-01T00:00:00.000Z');
+  assert.deepEqual(extracted.invalid, []);
+  const byId = new Map(extracted.comments.map(comment => [comment.wordId, comment]));
+  // A replacement inside the selection: the pre-edit text matches the QMD.
+  assert.equal(byId.get('1')?.selectedText, 'the quick brown fox jumps');
+  assert.equal(byId.get('1')?.contextAfter, ' over the dog.');
+  // Markers inside a deletion of the whole commented passage.
+  assert.equal(byId.get('2')?.selectedText, 'plain words');
+  assert.equal(byId.get('2')?.contextBefore, 'Beta some ');
+  // An insertion just before the comment is not part of its context.
+  assert.equal(byId.get('4')?.selectedText, 'shared range');
+  // (Pandoc moves the inserted word's trailing space outside the insertion;
+  // the mapping normalises whitespace runs.)
+  assert.equal(byId.get('4')?.contextBefore, 'Gamma  ');
+  // Word nests a reply's end marker in its parent's; both are read.
+  assert.equal(byId.get('5')?.selectedText, 'shared range');
+});
+
+test('maps comments on reviewer-edited text back to the saved QMD', () => {
+  const source = 'Alpha the quick brown fox jumps over the dog.\n\nBeta some plain words here.\n\nGamma shared range ends.\n';
+  const extracted = extractWordComments(trackedChangesFixture(), '2026-03-01T00:00:00.000Z');
+  const candidates = prepareWordImport(extracted, source, 'document.qmd', { comments: [] });
+  const fresh = candidates.filter(candidate => candidate.kind === 'new');
+  assert.deepEqual(fresh.map(candidate => candidate.kind === 'new' && candidate.comment.selectedText),
+    ['the quick brown fox jumps', 'plain words', 'shared range', 'shared range']);
 });

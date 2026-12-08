@@ -9,26 +9,6 @@ sharing path; the HTML copy is secondary.
 
 ## Sharing with Word reviewers
 
-### Check whether reviewers' tracked changes break comment import
-
-**Problem.** The Word import runs `quarto pandoc --track-changes=all`, which wraps
-reviewers' insertions and deletions in their own markup (expected to be Pandoc
-spans with `insertion`/`deletion` classes and author/date attributes; confirm
-this). `src/wordComments.ts` does not recognise that markup, and it rejects comment
-markers nested in containers it does not support. If a reviewer edits text that
-carries a comment, that comment may currently be skipped on import. If confirmed,
-this is a bug and should be fixed before the tracked-changes import below.
-
-**Approach.** Build a real DOCX fixture: export a document with
-`docx-comments: true`, open it in Word, turn on Track Changes, and edit text inside
-and around commented passages. Run the import and check the result. If comments are
-lost, teach the extractor to read through insertion/deletion spans (deciding which
-text counts as the selection: the pre-edit text, which matches the QMD source,
-is the likely answer).
-
-**Verify.** Add the fixture's Pandoc JSON as a regression test in
-`src/wordComments.test.ts`.
-
 ### Import Word tracked changes as suggestions
 
 **Problem.** Non-expert reviewers change wording in Word with Track Changes rather
@@ -49,8 +29,6 @@ them.
   reason in the Word Import output channel.
 - Keep the import additive and idempotent: importing the same DOCX twice must not
   duplicate suggestions (reuse the stable-ID approach used for comments).
-
-**Depends on.** The tracked-changes check above.
 
 **Verify.** Unit tests for extraction, mapping, grouping and deduplication; a
 manual round trip with a real DOCX.

@@ -131,6 +131,10 @@ function inlineToText(value: unknown, depth = 0): string | undefined {
   if (value.t === 'Code' || value.t === 'Math') {
     return Array.isArray(value.c) ? plain(value.c[1]) : undefined;
   }
+  if (trackedChangeKind(value) === 'insertion') {
+    // Pre-edit text is what the QMD source still contains.
+    return '';
+  }
   if (value.t === 'Emph' || value.t === 'Strong' || value.t === 'Underline'
     || value.t === 'Strikeout' || value.t === 'SmallCaps' || value.t === 'Quoted'
     || value.t === 'Cite' || value.t === 'Span') {
@@ -144,6 +148,82 @@ function inlineToText(value: unknown, depth = 0): string | undefined {
   }
   if (value.t === 'Note') {return '';}
   return undefined;
+}
+
+/**
+ * `--track-changes=all` wraps a reviewer's edits in Spans classed `insertion`
+ * or `deletion` (with author and date attributes). Paragraph-mark changes use
+ * `paragraph-insertion`/`paragraph-deletion` and carry no text.
+ */
+export type TrackedChangeKind = 'insertion' | 'deletion';
+
+function trackedChangeKind(value: unknown): TrackedChangeKind | undefined {
+  if (!isRecord(value) || value.t !== 'Span' || !Array.isArray(value.c) || value.c.length !== 2) {
+    return undefined;
+  }
+  const attrs = attribute(value.c[0]);
+  if (!attrs || !Array.isArray(value.c[1])) {
+    return undefined;
+  }
+  return attrs.classes.includes('insertion') ? 'insertion'
+    : attrs.classes.includes('deletion') ? 'deletion' : undefined;
+}
+
+function isCommentMarkerSpan(value: unknown): boolean {
+  if (!isRecord(value) || value.t !== 'Span' || !Array.isArray(value.c)) {
+    return false;
+  }
+  const attrs = attribute(value.c[0]);
+  return !!attrs && (attrs.classes.includes('comment-start') || attrs.classes.includes('comment-end'));
+}
+
+/** An inline in reading order, tagged with the tracked change that wraps it. */
+export interface TrackedInline {
+  inline: unknown;
+  change?: { kind: TrackedChangeKind; attrs: Map<string, string>; group: number };
+}
+
+/**
+ * Unwraps tracked-change spans so comment markers inside them are seen at the
+ * top level, and unwraps Word's nested `comment-end` markers (a reply's end
+ * marker is emitted inside its parent's). Text inside an insertion is kept
+ * but tagged, so callers can read either the pre-edit or post-edit text.
+ */
+export function flattenTrackedInlines(inlines: unknown[]): TrackedInline[] | undefined {
+  const result: TrackedInline[] = [];
+  let group = 0;
+  const visit = (items: unknown[], change: TrackedInline['change'], depth: number): boolean => {
+    if (depth > MAX_PANDOC_INLINE_DEPTH) {
+      return false;
+    }
+    for (const item of items) {
+      const kind = trackedChangeKind(item);
+      if (kind && !isCommentMarkerSpan(item)) {
+        const span = item as { c: [unknown, unknown[]] };
+        const attrs = attribute(span.c[0]);
+        if (change || !attrs) {
+          // Word does not nest revisions; treat a nested one as opaque.
+          result.push({ inline: item, change });
+          continue;
+        }
+        if (!visit(span.c[1], { kind, attrs: attrs.values, group: group++ }, depth + 1)) {
+          return false;
+        }
+        continue;
+      }
+      if (isRecord(item) && item.t === 'Span' && Array.isArray(item.c) && item.c.length === 2
+        && attribute(item.c[0])?.classes.includes('comment-end') && Array.isArray(item.c[1]) && item.c[1].length > 0) {
+        result.push({ inline: { t: 'Span', c: [item.c[0], []] }, change });
+        if (!visit(item.c[1], change, depth + 1)) {
+          return false;
+        }
+        continue;
+      }
+      result.push({ inline: item, change });
+    }
+    return true;
+  };
+  return visit(inlines, undefined, 0) ? result : undefined;
 }
 
 function marker(value: unknown, fallback: string): Marker | undefined {
@@ -329,12 +409,17 @@ function walkInlines(
   invalid: Array<{ wordId?: string; reason: string }>,
   seenIds: Set<string>
 ): void {
+  const flattened = flattenTrackedInlines(inlines);
+  if (!flattened) {
+    invalid.push({ reason: 'tracked changes are nested too deeply' });
+    return;
+  }
   let text = '';
-  let open: OpenComment | undefined;
-  const completed: Array<{ comment: WordComment; end: number }> = [];
+  const open = new Map<string, OpenComment>();
+  const completed: Array<{ comment: WordComment; start: number; end: number }> = [];
   const blockIds = new Set<string>();
   let invalidStructure = false;
-  for (const inline of inlines) {
+  for (const { inline, change } of flattened) {
     const nestedMarker = containsNestedCommentMarker(inline);
     if (nestedMarker === 'limit') {
       invalid.push({ reason: `Pandoc inline traversal exceeds ${MAX_PANDOC_BLOCK_NODES} nodes` });
@@ -348,64 +433,66 @@ function walkInlines(
     }
     const start = marker(inline, fallback);
     const end = endMarker(inline);
-    const spanAttrs = isRecord(inline) && inline.t === 'Span' && Array.isArray(inline.c)
-      ? attribute(inline.c[0]) : undefined;
-    if (spanAttrs && (spanAttrs.classes.includes('comment-start') || spanAttrs.classes.includes('comment-end'))
-      && !start && !end) {
+    if (isCommentMarkerSpan(inline) && !start && !end) {
       invalid.push({ reason: 'malformed comment marker' });
       invalidStructure = true;
       continue;
     }
     if (start) {
-      if (open || seenIds.has(start.id) || blockIds.has(start.id)) {
-        invalid.push({ wordId: start.id, reason: 'duplicate or nested comment marker' });
+      if (open.has(start.id) || seenIds.has(start.id) || blockIds.has(start.id)) {
+        invalid.push({ wordId: start.id, reason: 'duplicate comment marker' });
         invalidStructure = true;
       } else {
-        open = { ...start, start: text.length };
+        open.set(start.id, { ...start, start: text.length });
         blockIds.add(start.id);
       }
       continue;
     }
     if (end) {
-      if (!open || open.id !== end) {
+      const opened = open.get(end);
+      if (!opened) {
         invalid.push({ wordId: end, reason: 'unmatched comment end marker' });
         invalidStructure = true;
-      } else {
-        const selectedText = text.slice(open.start);
-        if (!selectedText || selectedText.length > MAX_WORD_SELECTION_LENGTH) {
-          invalid.push({ wordId: open.id, reason: 'empty or overlong commented selection' });
-          invalidStructure = true;
-        } else {
-          const comment: WordComment = {
-            wordId: open.id,
-            author: open.author,
-            timestamp: open.timestamp,
-            text: open.text,
-            selectedText,
-            contextBefore: text.slice(Math.max(0, open.start - WORD_CONTEXT_LENGTH), open.start),
-            contextAfter: ''
-          };
-          if (!open.timestampReliable) {
-            comment.timestampReliable = false;
-          }
-          completed.push({ comment, end: text.length });
-        }
-        open = undefined;
+        continue;
       }
+      open.delete(end);
+      const selectedText = text.slice(opened.start);
+      if (!selectedText || selectedText.length > MAX_WORD_SELECTION_LENGTH) {
+        invalid.push({ wordId: opened.id, reason: 'empty or overlong commented selection' });
+        invalidStructure = true;
+        continue;
+      }
+      const comment: WordComment = {
+        wordId: opened.id,
+        author: opened.author,
+        timestamp: opened.timestamp,
+        text: opened.text,
+        selectedText,
+        contextBefore: text.slice(Math.max(0, opened.start - WORD_CONTEXT_LENGTH), opened.start),
+        contextAfter: ''
+      };
+      if (!opened.timestampReliable) {
+        comment.timestampReliable = false;
+      }
+      completed.push({ comment, start: opened.start, end: text.length });
+      continue;
+    }
+    if (change?.kind === 'insertion') {
+      // The QMD source still holds the pre-edit text.
       continue;
     }
     const value = inlineToText(inline);
     if (value === undefined) {
-      if (open) {
-        invalid.push({ wordId: open.id, reason: 'unsupported inline structure in selection' });
+      for (const opened of open.values()) {
+        invalid.push({ wordId: opened.id, reason: 'unsupported inline structure in selection' });
         invalidStructure = true;
       }
       continue;
     }
     text += value;
   }
-  if (open) {
-    invalid.push({ wordId: open.id, reason: 'unmatched comment start marker' });
+  for (const opened of open.values()) {
+    invalid.push({ wordId: opened.id, reason: 'unmatched comment start marker' });
     invalidStructure = true;
   }
   // Complete after-context only once the full block is known. Keep the exact
