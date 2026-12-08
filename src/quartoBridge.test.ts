@@ -197,3 +197,23 @@ test('passes callbacks the workspace path form when the workspace is opened thro
   }
   assert.deepEqual(seen, [expected, expected]);
 });
+
+test('prunes expired preview capabilities', async (t) => {
+  const { file, bridge } = fixture();
+  await bridge.start();
+  const descriptor = JSON.parse(fs.readFileSync(bridge.descriptorPathForTesting()!, 'utf8')) as { endpoint: string };
+  const headers: Record<string, string> = {}; headers['Content-Type'] = 'application/json';
+  const bootstrap = (): Promise<{ status: number }> => request(descriptor.endpoint, '/v1/bootstrap',
+    { method: 'POST', origin: 'http://localhost:4444', headers, body: JSON.stringify({ inputFile: file }) });
+  assert.equal((await bootstrap()).status, 200);
+  assert.equal((await bootstrap()).status, 200);
+  assert.equal(bridge.capabilityCountForTesting(), 2);
+  const realNow = Date.now;
+  t.after(() => { Date.now = realNow; });
+  const later = realNow() + 60_000;
+  Date.now = () => later;
+  bridge.refreshDescriptorForTesting();
+  assert.equal(bridge.capabilityCountForTesting(), 0);
+  assert.equal((await bootstrap()).status, 200);
+  assert.equal(bridge.capabilityCountForTesting(), 1);
+});

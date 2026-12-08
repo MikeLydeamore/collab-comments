@@ -94,7 +94,21 @@ export class QuartoPreviewBridge {
     this.refreshDescriptor();
   }
 
+  /** Exposed only for the Node transport tests. */
+  capabilityCountForTesting(): number {
+    return this.capabilities.size;
+  }
+
+  private pruneCapabilities(now = Date.now()): void {
+    for (const [token, capability] of this.capabilities) {
+      if (capability.expiresAt <= now) {
+        this.capabilities.delete(token);
+      }
+    }
+  }
+
   private refreshDescriptor(): void {
+    this.pruneCapabilities();
     try {
       this.writeDescriptor();
     } catch (error) {
@@ -231,6 +245,7 @@ export class QuartoPreviewBridge {
       this.respond(response, 400, { error: 'Bootstrap inputFile must be a workspace QMD file.' }, origin);
       return;
     }
+    this.pruneCapabilities();
     const token = randomBytes(24).toString('base64url');
     const expiresAt = Date.now() + CAPABILITY_TTL_MS;
     this.capabilities.set(token, { filePath, expiresAt });

@@ -171,7 +171,7 @@ the suggestion threads and Apply action from the Word work.
 `bootstrap` in `src/quartoBridge.ts` checks only that the request's Origin is a
 localhost address. Any page served on any localhost port can obtain a short-lived
 token for a QMD file if it knows the file's absolute path and the bridge's port.
-Expired tokens are also never removed from the `capabilities` map. Tightening this
+Tightening this
 is a design decision (for example, binding bootstrap to the Quarto preview's
 port), so decide on the approach first.
 
