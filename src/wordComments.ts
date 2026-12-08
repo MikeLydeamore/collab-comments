@@ -688,6 +688,15 @@ function knownIdentityMatches(
   return Array.from(matches.values());
 }
 
+/**
+ * Captures the part of the store that prepareWordImport reads, so an import
+ * preview is only invalidated by changes to the target file's threads, not by
+ * edits elsewhere that move other files' stored ranges.
+ */
+export function wordImportStoreFingerprint(store: CommentStore, filePath: string): string {
+  return JSON.stringify(store.comments.filter(comment => comment.filePath === filePath));
+}
+
 export function prepareWordImport(
   extracted: WordExtraction,
   source: string,

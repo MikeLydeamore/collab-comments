@@ -11,7 +11,8 @@ import {
   prepareWordImport,
   stableWordId,
   wordIdForTranscript,
-  wordIdCollisions
+  wordIdCollisions,
+  wordImportStoreFingerprint
 } from './wordComments';
 
 function span(classes: string[], values: Array<[string, string]>, content: unknown[] = []): unknown {
@@ -418,4 +419,23 @@ test('formats a readable literal flattened transcript', () => {
   value.replies.push({ id: 'reply', author: 'Bob', timestamp: '2026-08-30T00:00:00.000Z', text: '<literal>' });
   value.trackedChanges.push({ id: 'change', author: 'Alice', timestamp: '2026-08-31T00:00:00.000Z', previousText: 'old', newText: 'new' });
   assert.equal(formatWordTranscript(value), 'Body\n\n—— Reply · Bob · 2026-08-30T00:00:00.000Z ——\n<literal>\n\n—— Tracked change · Alice · 2026-08-31T00:00:00.000Z ——\nPrevious: old\nCurrent: new');
+});
+
+test('import store fingerprint ignores edits to other files but not to the target', () => {
+  const other = { ...comment('other'), filePath: 'other.qmd' };
+  const store: CommentStore = { comments: [comment(), other] };
+  const fingerprint = wordImportStoreFingerprint(store, 'document.qmd');
+
+  const otherMoved = structuredClone(store);
+  otherMoved.comments[1].range = { start: { line: 4, character: 0 }, end: { line: 4, character: 6 } };
+  otherMoved.comments.push({ ...comment('another'), filePath: 'other.qmd' });
+  assert.equal(wordImportStoreFingerprint(otherMoved, 'document.qmd'), fingerprint);
+
+  const targetMoved = structuredClone(store);
+  targetMoved.comments[0].range = { start: { line: 1, character: 0 }, end: { line: 1, character: 6 } };
+  assert.notEqual(wordImportStoreFingerprint(targetMoved, 'document.qmd'), fingerprint);
+
+  const targetReplied = structuredClone(store);
+  targetReplied.comments[0].replies.push({ id: 'r', author: 'Bob', timestamp: '2026-08-30T00:00:00.000Z', text: 'Reply' });
+  assert.notEqual(wordImportStoreFingerprint(targetReplied, 'document.qmd'), fingerprint);
 });

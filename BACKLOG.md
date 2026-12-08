@@ -186,6 +186,3 @@ port), so decide on the approach first.
 
 ### Minor
 
-- Word import cancels with "store changed during review" if a commented file is
-  edited while the import's selection list is open, because the edit updates
-  stored ranges and fails the `JSON.stringify` comparison.

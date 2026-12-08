@@ -36,7 +36,8 @@ import {
   MAX_DOCX_BYTES,
   MAX_PANDOC_JSON_BYTES,
   prepareWordImport,
-  WordImportCandidate
+  WordImportCandidate,
+  wordImportStoreFingerprint
 } from './wordComments';
 
 const SAVE_DELAY_MS = 500;
@@ -1439,7 +1440,7 @@ async function importCommentsFromWord(): Promise<void> {
   const importTimestamp = new Date().toISOString();
   const extracted = extractWordComments(parsed, importTimestamp);
   const candidates = prepareWordImport(extracted, target.source, target.filePath, commentStore, importTimestamp);
-  const previewStore = JSON.stringify(commentStore);
+  const previewStore = wordImportStoreFingerprint(commentStore, target.filePath);
   const previewSourceHash = sourceHash(target.source);
   const summary = candidateSummary(candidates);
   for (const candidate of candidates) {
@@ -1474,7 +1475,7 @@ async function importCommentsFromWord(): Promise<void> {
   // Do not apply a preview calculated from stale source or a changed store.
   if (!await ensureStoreCurrent()) {return;}
   const refreshed = readWordImportTarget(target.uri);
-  if (!refreshed || refreshed.filePath !== target.filePath || sourceHash(refreshed.source) !== previewSourceHash || JSON.stringify(commentStore) !== previewStore) {
+  if (!refreshed || refreshed.filePath !== target.filePath || sourceHash(refreshed.source) !== previewSourceHash || wordImportStoreFingerprint(commentStore, target.filePath) !== previewStore) {
     vscode.window.showWarningMessage('The QMD file or comments store changed during review. Import was cancelled; run it again for a fresh preview.');
     return;
   }
