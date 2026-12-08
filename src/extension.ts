@@ -858,10 +858,33 @@ async function addComment(): Promise<void> {
     return;
   }
 
+  // The prompts can take a while: the store may have been edited or reloaded
+  // meanwhile, so check again rather than saving over (or losing to) it.
+  if (!await ensureStoreCurrent()) {
+    await offerUnsavedCommentText(text.trim());
+    return;
+  }
   const comment = buildCommentData(editor.document, filePath, range, text.trim(), author.trim());
   commentStore.comments.push(comment);
   anchorConfidence.set(comment.id, 'exact');
-  persistComments();
+  if (!persistComments()) {
+    commentStore.comments = commentStore.comments.filter(item => item.id !== comment.id);
+    anchorConfidence.delete(comment.id);
+    commentsTreeProvider.refresh();
+    webviewSurface.pushState();
+    refreshDecorations();
+    await offerUnsavedCommentText(text.trim());
+  }
+}
+
+async function offerUnsavedCommentText(text: string): Promise<void> {
+  const choice = await vscode.window.showWarningMessage(
+    'Your comment was not added because the comments store could not be saved safely.',
+    'Copy Comment Text'
+  );
+  if (choice === 'Copy Comment Text') {
+    await vscode.env.clipboard.writeText(text);
+  }
 }
 
 async function setTreeCommentResolved(
