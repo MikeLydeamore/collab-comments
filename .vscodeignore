@@ -15,3 +15,4 @@ esbuild.js
 .pat
 icon.svg
 !_extensions/**
+docs/**

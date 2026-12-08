@@ -1,0 +1,35 @@
+---
+title: "Winter Bed Occupancy Forecast"
+author: "Analytics Team"
+format:
+  html: default
+  docx: default
+filters: [collab-comments]
+collab-comments:
+  export: false
+  show-resolved: false
+  docx-comments: true
+---
+
+## Summary
+
+Hospital bed occupancy is expected to peak in the second week of July.
+Our central forecast suggests occupancy will reach 94% across metropolitan sites.
+This leaves very little headroom for surge capacity during a severe influenza season.
+
+## Methods
+
+We fitted a negative binomial regression to five years of daily admissions data.
+Seasonal effects were captured using Fourier terms with an annual period.
+Length of stay was modelled separately for each age group.
+
+## Results
+
+Admissions are projected to rise by 18% relative to the same period last year.
+The largest increase is among patients aged over 75 years.
+Regional hospitals show a smaller but still notable rise in demand.
+
+## Recommendations
+
+Elective surgery schedules should be reviewed before the end of June.
+Additional staffing should be prioritised for emergency departments.

@@ -2,6 +2,23 @@
 
 A VS Code extension for collaborative commenting with author tracking, timestamps, and threaded discussions - similar to Overleaf's commenting feature.
 
+## See it in action
+
+**Comment, reply, track edits and resolve inside VS Code**
+
+![Adding, replying to, editing and resolving comments in VS Code](docs/demo/01-vscode-comments.gif)
+
+**Comment from a Quarto live preview, kept in sync with VS Code**
+
+![Commenting in a Quarto HTML preview while VS Code updates alongside](docs/demo/02-live-preview.gif)
+
+**Bring reviewer comments back from Word**
+
+![Importing comments from a reviewed Word document](docs/demo/03-word-import.gif)
+
+Higher-quality MP4 versions are in [docs/demo](docs/demo). To re-record them, run
+`docs/demo/record/record.sh`.
+
 ## Features
 
 - **Resilient Inline Comments**: Comments use selected text and surrounding context to stay attached as files change
