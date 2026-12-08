@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { randomBytes } from 'crypto';
 import { CommentData } from './model';
 import { PanelRequest, parsePanelRequest } from './panelProtocol';
 
@@ -70,9 +71,7 @@ export class WebviewSurface implements vscode.WebviewViewProvider {
   }
 
   private html(webview: vscode.Webview): string {
-    const nonce = Array.from({ length: 16 }, () =>
-      Math.floor(Math.random() * 256).toString(16).padStart(2, '0')
-    ).join('');
+    const nonce = randomBytes(16).toString('hex');
     const style = webview.asWebviewUri(
       vscode.Uri.joinPath(this.extensionUri, 'media', 'review.css')
     );
