@@ -1,12 +1,15 @@
-body { margin: 0; padding: 0; font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--vscode-editor-foreground); overflow-x: hidden; scroll-behavior: smooth; }
-#app { padding: .5rem .65rem 1rem; }
+html, body { height: 100%; }
+body { margin: 0; padding: 0; font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--vscode-editor-foreground); overflow: hidden; }
+#app { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 0 .65rem; }
 
-.panel-header { position: sticky; top: 0; z-index: 2; background: var(--vscode-sideBar-background); padding: .45rem .1rem .5rem; }
+.panel-header { flex: none; background: var(--vscode-sideBar-background); padding: .45rem .1rem .5rem; }
 .panel-title { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; opacity: .8; margin: 0 0 .35rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-controls { display: flex; align-items: center; gap: .4rem; font-size: 12px; }
 .panel-controls label { display: flex; align-items: center; gap: .3rem; cursor: pointer; user-select: none; }
 .panel-empty { opacity: .7; padding: 1rem .25rem; }
-.panel-cards { position: relative; }
+.panel-cards { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; outline: none; padding-bottom: 1rem; box-sizing: border-box; }
+.panel-track { position: relative; }
+.panel-track.anchored > .collab-comments-card { position: absolute; left: 0; right: 0; margin: 0; transition: top .15s ease-out; }
 
 .collab-comments-card { background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border, #e0e0e0); border-radius: 8px; padding: .7rem .75rem .6rem; margin: 0 0 .6rem; box-sizing: border-box; cursor: pointer; }
 .collab-comments-card:hover { border-color: var(--vscode-focusBorder, #0f6cbd); }

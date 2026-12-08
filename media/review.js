@@ -4,7 +4,18 @@
   const vscode = acquireVsCodeApi();
   let state = { file: null, showResolved: false, comments: [] };
   let activeCommentId = null;
-  let lastFraction = 0;
+  // The thread the cursor is in (or was clicked), which keeps its card level with its text.
+  let pivotId = null;
+  // Line geometry from the host; null falls back to a plain stacked list.
+  let geometry = null;
+  let topLine = 0;
+  // While the reader scrolls the panel itself, the editor follows the panel instead.
+  let userScrollUntil = 0;
+  let pointerHeld = false;
+  let revealFrame = 0;
+
+  const CARD_GAP = 8;
+  const USER_SCROLL_MS = 300;
 
   const palette = ['#0f6cbd', '#5c2e91', '#038387', '#c239b3', '#ca5010', '#107c10', '#8a6116', '#744da9'];
 
@@ -99,6 +110,7 @@
   const buildCard = comment => {
     const card = el('section', `collab-comments-card${comment.resolved ? ' resolved' : ''}`);
     card.dataset.commentId = comment.id;
+    card.dataset.line = String(comment.range.start.line);
     card.append(head(comment.author, comment.timestamp));
     if (comment.suggestion) {
       card.append(el('p', 'collab-comments-suggestion-label', 'Suggested edit'), diffBlock(comment.suggestion));
@@ -152,20 +164,131 @@
     return card;
   };
 
-  const scrollContainer = () =>
-    document.scrollingElement || document.documentElement;
+  const scroller = () => document.getElementById('cards');
 
-  const maxScroll = () => {
-    const scroller = scrollContainer();
-    return Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  const lineY = line => {
+    const rows = geometry.rowOffsets;
+    return rows[Math.min(Math.max(0, line), rows.length - 1)] * geometry.lineHeight;
   };
 
-  const applyScroll = () => {
-    scrollContainer().scrollTop = Math.min(1, Math.max(0, lastFraction)) * maxScroll();
+  const lineAtY = y => {
+    const rows = geometry.rowOffsets;
+    let low = 0;
+    let high = rows.length - 2;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (rows[middle] * geometry.lineHeight <= y) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+    return Math.max(0, low);
   };
+
+  // Word-style margin: cards sit level with their text and are pushed apart
+  // where they would overlap, keeping the pivot card exactly on its line.
+  const stackCards = (items, pivot) => {
+    const tops = items.map(item => item.anchor);
+    const pushDown = from => {
+      for (let index = Math.max(1, from); index < items.length; index++) {
+        const previous = tops[index - 1] + items[index - 1].height + CARD_GAP;
+        tops[index] = Math.max(items[index].anchor, previous);
+      }
+    };
+    if (pivot < 0) {
+      pushDown(1);
+      return tops;
+    }
+    pushDown(pivot + 1);
+    for (let index = pivot - 1; index >= 0; index--) {
+      tops[index] = Math.min(items[index].anchor, tops[index + 1] - CARD_GAP - items[index].height);
+    }
+    if (items.length && tops[0] < 0) {
+      tops[0] = items[0].anchor;
+      pushDown(1);
+    }
+    return tops;
+  };
+
+  const layout = () => {
+    const host = scroller();
+    const track = host && host.querySelector('.panel-track');
+    if (!track) {
+      return;
+    }
+    const cards = [...track.querySelectorAll('.collab-comments-card')];
+    track.classList.toggle('anchored', Boolean(geometry));
+    if (!geometry) {
+      track.style.height = '';
+      for (const card of cards) card.style.top = '';
+      return;
+    }
+    const items = cards.map(card => ({
+      card,
+      anchor: lineY(Number(card.dataset.line)),
+      height: card.offsetHeight
+    }));
+    const pivot = items.findIndex(item => item.card.dataset.commentId === pivotId);
+    const tops = stackCards(items, pivot);
+    items.forEach((item, index) => {
+      item.card.style.top = `${tops[index]}px`;
+    });
+    const last = items.length ? tops[items.length - 1] + items[items.length - 1].height : 0;
+    // Like the editor, allow scrolling until the last line reaches the top.
+    const documentHeight = lineY(Infinity) + Math.max(0, host.clientHeight - geometry.lineHeight);
+    track.style.height = `${Math.max(documentHeight, last + CARD_GAP)}px`;
+  };
+
+  const followEditor = () => {
+    const host = scroller();
+    if (!host || !geometry || Date.now() < userScrollUntil || pointerHeld) {
+      return;
+    }
+    host.scrollTop = lineY(topLine);
+  };
+
+  const markUserScroll = () => {
+    userScrollUntil = Date.now() + USER_SCROLL_MS;
+  };
+
+  const onPanelScroll = () => {
+    if (!geometry || (Date.now() >= userScrollUntil && !pointerHeld)) {
+      return;
+    }
+    markUserScroll();
+    if (!revealFrame) {
+      revealFrame = requestAnimationFrame(() => {
+        revealFrame = 0;
+        const host = scroller();
+        if (host) {
+          topLine = lineAtY(host.scrollTop);
+          post({ type: 'reveal-line', line: topLine });
+        }
+      });
+    }
+  };
+
+  const watchScroller = host => {
+    host.addEventListener('wheel', markUserScroll, { passive: true });
+    host.addEventListener('touchmove', markUserScroll, { passive: true });
+    host.addEventListener('keydown', event => {
+      if (!event.target.closest('input, textarea')) markUserScroll();
+    });
+    // A press on the scroller itself (not a card) is a scrollbar drag.
+    host.addEventListener('pointerdown', event => {
+      if (event.target === host) pointerHeld = true;
+    });
+    host.addEventListener('scroll', onPanelScroll, { passive: true });
+  };
+
+  window.addEventListener('pointerup', () => {
+    pointerHeld = false;
+  });
 
   const render = () => {
     const app = document.getElementById('app');
+    const previousScroll = scroller() ? scroller().scrollTop : 0;
     app.replaceChildren();
 
     const header = el('div', 'panel-header');
@@ -195,21 +318,30 @@
 
     const host = el('div', 'panel-cards');
     host.id = 'cards';
+    host.tabIndex = -1;
     if (!comments.length) {
       host.append(el('div', 'panel-empty', 'No comments in this file yet.'));
       app.append(host);
       return;
     }
 
+    const track = el('div', 'panel-track');
     for (const comment of comments) {
       const card = buildCard(comment);
       if (comment.id === activeCommentId) {
         card.classList.add('active');
       }
-      host.append(card);
+      track.append(card);
     }
+    host.append(track);
     app.append(host);
-    applyScroll();
+    watchScroller(host);
+    layout();
+    if (geometry && Date.now() >= userScrollUntil) {
+      followEditor();
+    } else {
+      host.scrollTop = previousScroll;
+    }
   };
 
   window.addEventListener('message', event => {
@@ -220,12 +352,22 @@
         showResolved: message.showResolved,
         comments: message.comments
       };
+      geometry = message.geometry || null;
+      topLine = message.topLine || 0;
       render();
     } else if (message.type === 'anchor') {
-      lastFraction = message.fraction;
-      applyScroll();
+      if (message.geometry !== undefined) {
+        geometry = message.geometry || null;
+        layout();
+      }
+      topLine = message.topLine;
+      followEditor();
     } else if (message.type === 'highlight') {
       activeCommentId = message.commentId;
+      if (message.scroll !== false && geometry) {
+        pivotId = activeCommentId;
+        layout();
+      }
       for (const card of document.querySelectorAll('.collab-comments-card.active')) {
         card.classList.remove('active');
       }
@@ -233,7 +375,7 @@
         const card = document.querySelector(`[data-comment-id="${CSS.escape(activeCommentId)}"]`);
         if (card) {
           card.classList.add('active');
-          if (message.scroll !== false) {
+          if (message.scroll !== false && !geometry) {
             card.scrollIntoView({ block: 'nearest' });
           }
         }
@@ -241,7 +383,11 @@
     }
   });
 
-  window.addEventListener('resize', applyScroll);
+  // Card heights change with the panel width, and the scroll range with its height.
+  new ResizeObserver(() => {
+    layout();
+    followEditor();
+  }).observe(document.getElementById('app'));
 
   render();
 })();

@@ -6,7 +6,8 @@ export type PanelRequest =
   | { type: 'delete-reply'; commentId: string; replyId: string }
   | { type: 'merge-tracked-changes'; commentId: string }
   | { type: 'apply-suggestion'; commentId: string }
-  | { type: 'show-resolved'; visible: boolean };
+  | { type: 'show-resolved'; visible: boolean }
+  | { type: 'reveal-line'; line: number };
 
 export function parsePanelRequest(data: unknown): PanelRequest | undefined {
   if (typeof data !== 'object' || data === null) {
@@ -40,6 +41,10 @@ export function parsePanelRequest(data: unknown): PanelRequest | undefined {
     case 'show-resolved':
       return typeof request.visible === 'boolean'
         ? { type: 'show-resolved', visible: request.visible }
+        : undefined;
+    case 'reveal-line':
+      return Number.isSafeInteger(request.line) && (request.line as number) >= 0
+        ? { type: 'reveal-line', line: request.line as number }
         : undefined;
     default:
       return undefined;

@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { randomBytes } from 'crypto';
+import { PanelGeometry } from './highlight';
 import { CommentData } from './model';
 import { PanelRequest, parsePanelRequest } from './panelProtocol';
 
@@ -7,12 +8,15 @@ export interface PanelState {
   file: string | null;
   showResolved: boolean;
   comments: CommentData[];
+  geometry: PanelGeometry | null;
+  topLine: number;
 }
 
 export class WebviewSurface implements vscode.WebviewViewProvider {
   static readonly viewId = 'commentTrackerReviewPanel';
 
   private view: vscode.WebviewView | undefined;
+  private sentGeometryKey: string | undefined;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -52,9 +56,17 @@ export class WebviewSurface implements vscode.WebviewViewProvider {
     this.post({ type: 'highlight', commentId, scroll });
   }
 
-  /** Scrolls the panel proportionally to the document position (0..1). */
-  anchor(fraction: number): void {
-    this.post({ type: 'anchor', fraction });
+  /**
+   * Scrolls the panel so the editor's top visible line sits at its top,
+   * resending the line geometry only when it has changed.
+   */
+  anchor(topLine: number, geometry: PanelGeometry | null): void {
+    const message: Record<string, unknown> = { type: 'anchor', topLine };
+    if (geometry?.key !== this.sentGeometryKey) {
+      message.geometry = geometry;
+      this.sentGeometryKey = geometry?.key;
+    }
+    this.post(message);
   }
 
   dispose(): void {
@@ -63,6 +75,7 @@ export class WebviewSurface implements vscode.WebviewViewProvider {
 
   pushState(): void {
     const state = this.loadState();
+    this.sentGeometryKey = state.geometry?.key;
     this.post({ type: 'state', ...state });
   }
 

@@ -30,7 +30,7 @@ Higher-quality MP4 versions are in [docs/demo](docs/demo). To re-record them, ru
 - **Delete with Confirmation**: Delete entire threads or individual replies with safety confirmations
 - **Git-friendly Storage**: Comments are saved in `.comments/collab-comments.json` only while comments exist
 - **External Edit Support**: Valid changes made directly to the JSON file are reloaded instead of overwritten
-- **Discussion Panel**: Read and reply to a file's threads side by side with the editor, following your cursor and scroll position
+- **Discussion Panel**: Read and reply to a file's threads in a Word-style margin beside the editor, each card level with its text and scrolling with the document
 - **Word Round-trip (beta)**: Export comments to DOCX and import reviewers' Word comments back
 - **Configurable Author**: Set your default name in settings to avoid repeated prompts
 - **Any File Type**: Works on any file - not just QMD or Markdown
@@ -92,8 +92,9 @@ Every deletion asks for confirmation first.
 - Click a thread in the Discussion panel or the Review Comments list to jump to
   its text in the editor (**Go to source** does the same)
 - Moving the cursor into commented text highlights its thread in the Discussion
-  panel, and the panel scrolls to follow the editor (turn this off with
-  `commentTracker.scrollSyncPanel`)
+  panel and lines its card up with the text, moving neighbouring cards aside
+- The Discussion panel scrolls with the editor, and scrolling the panel scrolls
+  the editor (turn this off with `commentTracker.scrollSyncPanel`)
 - **Collab Comments: View Comments in Current File** lists the file's threads in a
   quick pick
 - **Collab Comments: Export Comments to Markdown** opens every thread, with the
@@ -116,8 +117,13 @@ Or edit `settings.json`:
 }
 ```
 
-`commentTracker.scrollSyncPanel` (on by default) makes the Discussion panel scroll
-to follow the visible part of the document.
+`commentTracker.scrollSyncPanel` (on by default) scrolls the Discussion panel and
+the editor together. Cards are placed using the editor's font size, line height and
+word wrap settings. VS Code does not tell extensions where wrapped lines break, so
+with `editor.wordWrap` set to `on` the panel assumes about 100 characters per row;
+cards next to long wrapped paragraphs can sit a little above or below their text.
+Setting `editor.wordWrap` to `off` or `wordWrapColumn` makes the alignment closer.
+Folded regions are not accounted for.
 
 `commentTracker.shareReviewerNote` (on by default) adds a short note for reviewers
 to copies made with **Share for Review** (see [Sharing a review copy](#sharing-a-review-copy)).

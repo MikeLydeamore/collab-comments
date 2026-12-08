@@ -31,7 +31,7 @@
         "commentTracker.scrollSyncPanel": {
           "type": "boolean",
           "default": true,
-          "description": "Scroll the Discussion panel to follow the visible part of the document."
+          "description": "Scroll the Discussion panel and the editor together, keeping each comment level with its text."
         },
         "commentTracker.shareReviewerNote": {
           "type": "boolean",

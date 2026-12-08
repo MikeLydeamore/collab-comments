@@ -32,7 +32,16 @@ import {
   reviewCopyId
 } from './webFeedback';
 import { extractWordSuggestions, prepareWordSuggestions, SuggestionCandidate } from './wordSuggestions';
-import { commentInViewport, HighlightCandidate, nearestCommentAtLine, viewportFraction } from './highlight';
+import {
+  commentInViewport,
+  displayWidth,
+  editorLineHeight,
+  HighlightCandidate,
+  nearestCommentAtLine,
+  PanelGeometry,
+  visualRowOffsets,
+  wrapWidth
+} from './highlight';
 import { PanelState, WebviewSurface } from './webviewSurface';
 import { PanelRequest } from './panelProtocol';
 import { QuartoAction, QuartoBridgeState, QuartoPreviewBridge } from './quartoBridge';
@@ -486,8 +495,38 @@ function loadPanelState(): PanelState {
   return {
     file: file ?? null,
     showResolved: showResolvedComments,
-    comments: file ? commentStore.comments.filter(comment => comment.filePath === file) : []
+    comments: file ? commentStore.comments.filter(comment => comment.filePath === file) : [],
+    geometry: editor && file ? panelGeometry(editor) : null,
+    topLine: editor?.visibleRanges[0]?.start.line ?? 0
   };
+}
+
+let cachedGeometry: PanelGeometry | undefined;
+
+/** Estimates where each line of the editor sits so the panel can align cards with it. */
+function panelGeometry(editor: vscode.TextEditor): PanelGeometry {
+  const document = editor.document;
+  const config = vscode.workspace.getConfiguration('editor', document);
+  const lineHeight = editorLineHeight(
+    config.get<number>('fontSize', 0),
+    config.get<number>('lineHeight', 0),
+    process.platform === 'darwin'
+  );
+  const wrap = wrapWidth(config.get<string>('wordWrap'), config.get<number>('wordWrapColumn'));
+  const tabSize = typeof editor.options.tabSize === 'number' ? editor.options.tabSize : 4;
+  const key = [document.uri.toString(), document.version, lineHeight, wrap, tabSize].join('|');
+  if (cachedGeometry?.key !== key) {
+    const widths: number[] = [];
+    for (let line = 0; line < document.lineCount; line++) {
+      widths.push(displayWidth(document.lineAt(line).text, tabSize));
+    }
+    cachedGeometry = { key, lineHeight, rowOffsets: visualRowOffsets(widths, wrap) };
+  }
+  return cachedGeometry;
+}
+
+function scrollSyncEnabled(): boolean {
+  return vscode.workspace.getConfiguration('commentTracker').get<boolean>('scrollSyncPanel', true);
 }
 
 function syncPanelHighlight(editor: vscode.TextEditor): void {
@@ -504,7 +543,7 @@ function syncPanelScroll(
   editor: vscode.TextEditor,
   visibleRanges: readonly vscode.Range[]
 ): void {
-  if (!vscode.workspace.getConfiguration('commentTracker').get<boolean>('scrollSyncPanel', true)) {
+  if (!scrollSyncEnabled()) {
     return;
   }
   if (editor !== vscode.window.activeTextEditor) {
@@ -516,7 +555,7 @@ function syncPanelScroll(
   }
   const top = visibleRanges[0].start.line;
   const bottom = visibleRanges[visibleRanges.length - 1].end.line;
-  webviewSurface.anchor(viewportFraction(top, bottom, editor.document.lineCount));
+  webviewSurface.anchor(top, panelGeometry(editor));
   webviewSurface.highlight(commentInViewport(visibleCandidates(filePath), top, bottom), false);
 }
 
@@ -532,6 +571,15 @@ function visibleCandidates(filePath: string): HighlightCandidate[] {
 
 async function handlePanelRequest(request: PanelRequest): Promise<void> {
   switch (request.type) {
+    case 'reveal-line': {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor || !scrollSyncEnabled() || !relativeFilePath(editor.document.uri)) {
+        return;
+      }
+      const line = Math.min(request.line, editor.document.lineCount - 1);
+      editor.revealRange(new vscode.Range(line, 0, line, 0), vscode.TextEditorRevealType.AtTop);
+      return;
+    }
     case 'navigate': {
       const comment = commentStore.comments.find(item => item.id === request.commentId);
       if (comment) {

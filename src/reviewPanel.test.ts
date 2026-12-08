@@ -1,6 +1,14 @@
 import assert from 'assert';
 import test from 'node:test';
-import { commentInViewport, nearestCommentAtLine, viewportFraction } from './highlight.js';
+import {
+  ASSUMED_WRAP_WIDTH,
+  commentInViewport,
+  displayWidth,
+  editorLineHeight,
+  nearestCommentAtLine,
+  visualRowOffsets,
+  wrapWidth
+} from './highlight.js';
 import { parsePanelRequest } from './panelProtocol.js';
 
 test('nearestCommentAtLine prefers a containing range', () => {
@@ -59,14 +67,45 @@ test('commentInViewport handles empty candidates', () => {
   assert.strictEqual(commentInViewport([], 1, 10), null);
 });
 
-test('viewportFraction maps the viewport top into 0..1', () => {
-  assert.strictEqual(viewportFraction(0, 9, 100), 0);
-  assert.strictEqual(viewportFraction(45, 54, 100), 0.5);
-  assert.strictEqual(viewportFraction(90, 99, 100), 1);
+test('editorLineHeight follows VS Code defaults, multipliers and pixel values', () => {
+  assert.strictEqual(editorLineHeight(12, 0, true), 18);
+  assert.strictEqual(editorLineHeight(14, 0, false), 19);
+  assert.strictEqual(editorLineHeight(14, 1.5, false), 21);
+  assert.strictEqual(editorLineHeight(14, 22, true), 22);
+  assert.strictEqual(editorLineHeight(0, 0, true), 18);
 });
 
-test('viewportFraction clamps short or fully visible documents to 0', () => {
-  assert.strictEqual(viewportFraction(0, 99, 100), 0);
+test('wrapWidth maps each word wrap mode to a column or no wrapping', () => {
+  assert.strictEqual(wrapWidth('off', 80), null);
+  assert.strictEqual(wrapWidth('wordWrapColumn', 72), 72);
+  assert.strictEqual(wrapWidth('bounded', 72), 72);
+  assert.strictEqual(wrapWidth('bounded', 400), ASSUMED_WRAP_WIDTH);
+  assert.strictEqual(wrapWidth('on', 80), ASSUMED_WRAP_WIDTH);
+  assert.strictEqual(wrapWidth('wordWrapColumn', 0), 80);
+});
+
+test('displayWidth expands tabs to the next tab stop', () => {
+  assert.strictEqual(displayWidth('abc', 4), 3);
+  assert.strictEqual(displayWidth('\tx', 4), 5);
+  assert.strictEqual(displayWidth('ab\tx', 4), 5);
+  assert.strictEqual(displayWidth('', 4), 0);
+});
+
+test('visualRowOffsets counts one row per line without wrapping', () => {
+  assert.deepStrictEqual(visualRowOffsets([0, 250, 10], null), [0, 1, 2, 3]);
+});
+
+test('visualRowOffsets counts wrapped rows, with empty lines taking one row', () => {
+  assert.deepStrictEqual(visualRowOffsets([0, 250, 100, 101], 100), [0, 1, 4, 5, 7]);
+  assert.deepStrictEqual(visualRowOffsets([], 100), [0]);
+});
+
+test('parsePanelRequest validates reveal-line requests', () => {
+  assert.deepStrictEqual(parsePanelRequest({ type: 'reveal-line', line: 12 }), { type: 'reveal-line', line: 12 });
+  assert.strictEqual(parsePanelRequest({ type: 'reveal-line', line: -1 }), undefined);
+  assert.strictEqual(parsePanelRequest({ type: 'reveal-line', line: 1.5 }), undefined);
+  assert.strictEqual(parsePanelRequest({ type: 'reveal-line', line: '3' }), undefined);
+  assert.strictEqual(parsePanelRequest({ type: 'reveal-line' }), undefined);
 });
 
 test('parsePanelRequest accepts valid requests', () => {
