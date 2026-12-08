@@ -189,6 +189,17 @@ accepts only `.qmd` paths under the current workspace and refuses updates while 
 QMD or comment-store JSON is dirty or externally conflicted. Close VS Code to remove
 the descriptor immediately; otherwise it expires quickly.
 
+A preview page gets its short-lived, per-file access by presenting a key that the
+filter writes into the rendered page: a hash of a secret from the descriptor and the
+QMD's workspace-relative path. Other pages served on `localhost` cannot read the
+preview page, so they cannot obtain access even if they know the file's path and the
+bridge's port. The key stays valid until VS Code restarts, and it is written into
+any HTML rendered (not exported) while VS Code is running, so don't publish such
+renders; the page never contains the secret itself or the QMD's absolute path.
+Exports never contain a key. After updating the extension, re-copy
+`_extensions/collab-comments` into projects that have their own copy: older filter
+copies do not write the key and will not connect.
+
 Static HTML stays comment-free by default. To deliberately publish a read-only
 snapshot (including comment text), opt in:
 

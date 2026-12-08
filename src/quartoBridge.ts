@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as http from 'http';
 import * as os from 'os';
 import * as path from 'path';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { CommentData } from './model';
 import { mapRenderedSelection, sourceHash } from './quartoMapping';
 
@@ -37,11 +37,22 @@ export interface QuartoBridgeCallbacks {
   heartbeatStatus?(error: Error | undefined): void;
 }
 
+/**
+ * The key a preview page must present to bootstrap: SHA-1 over the descriptor's
+ * bootstrap secret and the QMD's workspace-relative path ('/'-separated). The
+ * Lua filter embeds it in preview renders, where the browser's same-origin
+ * policy keeps it from other localhost pages. Keep in step with the filter.
+ */
+export function previewBootstrapKey(secret: string, relativePath: string): string {
+  return createHash('sha1').update(`${secret}\n${relativePath}`, 'utf8').digest('hex');
+}
+
 export interface PreviewDescriptor {
-  schemaVersion: 1;
+  schemaVersion: 2;
   workspace: string;
   endpoint: string;
   token: string;
+  bootstrapSecret: string;
   expiresAt: string;
   heartbeatAt: string;
 }
@@ -50,6 +61,7 @@ export class QuartoPreviewBridge {
   private server: http.Server | undefined;
   private descriptorPath: string | undefined;
   private token = randomBytes(32).toString('base64url');
+  private readonly bootstrapSecret = randomBytes(32).toString('base64url');
   private queue = Promise.resolve();
   private heartbeat: NodeJS.Timeout | undefined;
   private heartbeatFailing = false;
@@ -133,10 +145,11 @@ export class QuartoPreviewBridge {
     }
     const now = new Date();
     const descriptor: PreviewDescriptor = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       workspace: path.resolve(this.workspacePath),
       endpoint: `http://127.0.0.1:${address.port}`,
       token: this.token,
+      bootstrapSecret: this.bootstrapSecret,
       expiresAt: new Date(now.getTime() + DESCRIPTOR_TTL_MS).toISOString(),
       heartbeatAt: now.toISOString()
     };
@@ -238,11 +251,14 @@ export class QuartoPreviewBridge {
       return;
     }
     const raw = await this.readBody(request);
-    let inputFile = '';
-    try { inputFile = JSON.parse(raw ?? '').inputFile; } catch { /* handled below */ }
-    const filePath = typeof inputFile === 'string' ? this.resolveFile(inputFile) : undefined;
-    if (!filePath) {
-      this.respond(response, 400, { error: 'Bootstrap inputFile must be a workspace QMD file.' }, origin);
+    let body: { inputFile?: unknown; key?: unknown } = {};
+    try { body = JSON.parse(raw ?? '') as typeof body; } catch { /* handled below */ }
+    const filePath = typeof body.inputFile === 'string' ? this.resolveFile(body.inputFile) : undefined;
+    // Any localhost page can reach this endpoint; only a page rendered with
+    // the key for this file may bootstrap it. One answer for every failure,
+    // so the endpoint does not reveal which workspace files exist.
+    if (!filePath || typeof body.key !== 'string' || !this.validBootstrapKey(filePath, body.key)) {
+      this.respond(response, 401, { error: 'Bootstrap requires a current preview of a workspace QMD file.' }, origin);
       return;
     }
     this.pruneCapabilities();
@@ -293,6 +309,15 @@ export class QuartoPreviewBridge {
     }
     capability.expiresAt = Date.now() + CAPABILITY_TTL_MS;
     return true;
+  }
+
+  private validBootstrapKey(filePath: string, key: string): boolean {
+    if (!/^[a-f0-9]{40}$/.test(key)) {
+      return false;
+    }
+    const relative = path.relative(path.resolve(this.workspacePath), filePath).split(path.sep).join('/');
+    const expected = Buffer.from(previewBootstrapKey(this.bootstrapSecret, relative), 'utf8');
+    return timingSafeEqual(expected, Buffer.from(key, 'utf8'));
   }
 
   private isPreviewOrigin(origin: string | undefined): boolean {

@@ -22,24 +22,3 @@ validated at the boundary, ambiguous selections rejected. Suggested edits reuse
 the suggestion threads and Apply action from the Word work.
 
 **Depends on.** The suggestion threads and Apply action above.
-
-## Open bugs from the code review
-
-### Any page served on localhost can obtain a bridge token
-
-`bootstrap` in `src/quartoBridge.ts` checks only that the request's Origin is a
-localhost address. Any page served on any localhost port can obtain a short-lived
-token for a QMD file if it knows the file's absolute path and the bridge's port.
-Tightening this
-is a design decision, so decide on the approach first. Options considered:
-
-- **Render-time secret.** The descriptor carries a separate bootstrap secret; when
-  rendering a preview (never an export), the Lua filter embeds a per-file key
-  derived from it (for example `pandoc.utils.sha1(secret .. path)`), and bootstrap
-  requires it. The browser's same-origin policy stops other localhost pages from
-  reading the preview HTML. Cost: the key is written into rendered preview HTML on
-  disk and stays valid until VS Code restarts.
-- **Ask in VS Code.** The first bootstrap from each origin and file shows a prompt,
-  remembered for the session. No render changes, but the user must click again
-  whenever the preview restarts on a new port.
-

@@ -4,7 +4,7 @@ import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, test } from 'node:test';
-import { QuartoAction, QuartoPreviewBridge, QuartoBridgeState } from './quartoBridge';
+import { previewBootstrapKey, QuartoAction, QuartoPreviewBridge, QuartoBridgeState } from './quartoBridge';
 
 const temporaryDirectories: string[] = [];
 const bridges: QuartoPreviewBridge[] = [];
@@ -103,13 +103,14 @@ test('issues file-scoped preview capabilities', async () => {
   const { root, file, bridge, actions } = fixture();
   const anotherFile = path.join(root, 'another.qmd'); fs.writeFileSync(anotherFile, 'Another QMD document.\n');
   await bridge.start();
-  const descriptor = JSON.parse(fs.readFileSync(bridge.descriptorPathForTesting()!, 'utf8')) as { endpoint: string };
+  const descriptor = JSON.parse(fs.readFileSync(bridge.descriptorPathForTesting()!, 'utf8')) as { endpoint: string; bootstrapSecret: string };
   const contentTypeHeaders: Record<string, string> = {}; contentTypeHeaders['Content-Type'] = 'application/json';
-  const bootstrap = await request(descriptor.endpoint, '/v1/bootstrap', { method: 'POST', origin: 'http://localhost:4444', headers: contentTypeHeaders, body: JSON.stringify({ inputFile: file }) });
+  const key = previewBootstrapKey(descriptor.bootstrapSecret, 'document.qmd');
+  const bootstrap = await request(descriptor.endpoint, '/v1/bootstrap', { method: 'POST', origin: 'http://localhost:4444', headers: contentTypeHeaders, body: JSON.stringify({ inputFile: file, key }) });
   assert.equal(bootstrap.status, 200);
   const capability = JSON.parse(bootstrap.body).token as string;
-  assert.equal((await request(descriptor.endpoint, '/v1/bootstrap', { method: 'POST', origin: 'http://[::1]:4444', headers: contentTypeHeaders, body: JSON.stringify({ inputFile: file }) })).status, 200);
-  assert.equal((await request(descriptor.endpoint, '/v1/bootstrap', { method: 'POST', origin: 'https://example.com', headers: contentTypeHeaders, body: JSON.stringify({ inputFile: file }) })).status, 401);
+  assert.equal((await request(descriptor.endpoint, '/v1/bootstrap', { method: 'POST', origin: 'http://[::1]:4444', headers: contentTypeHeaders, body: JSON.stringify({ inputFile: file, key }) })).status, 200);
+  assert.equal((await request(descriptor.endpoint, '/v1/bootstrap', { method: 'POST', origin: 'https://example.com', headers: contentTypeHeaders, body: JSON.stringify({ inputFile: file, key }) })).status, 401);
   const reply = JSON.stringify({ type: 'reply', threadId: 'thread', text: 'reply', author: 'Tester' });
   const response = await request(descriptor.endpoint, `/v1/actions?filePath=${encodeURIComponent(file)}`, { method: 'POST', token: capability, headers: contentTypeHeaders, body: reply });
   assert.equal(response.status, 200); assert.equal(actions[0].type, 'reply');
@@ -201,10 +202,11 @@ test('passes callbacks the workspace path form when the workspace is opened thro
 test('prunes expired preview capabilities', async (t) => {
   const { file, bridge } = fixture();
   await bridge.start();
-  const descriptor = JSON.parse(fs.readFileSync(bridge.descriptorPathForTesting()!, 'utf8')) as { endpoint: string };
+  const descriptor = JSON.parse(fs.readFileSync(bridge.descriptorPathForTesting()!, 'utf8')) as { endpoint: string; bootstrapSecret: string };
   const headers: Record<string, string> = {}; headers['Content-Type'] = 'application/json';
+  const key = previewBootstrapKey(descriptor.bootstrapSecret, 'document.qmd');
   const bootstrap = (): Promise<{ status: number }> => request(descriptor.endpoint, '/v1/bootstrap',
-    { method: 'POST', origin: 'http://localhost:4444', headers, body: JSON.stringify({ inputFile: file }) });
+    { method: 'POST', origin: 'http://localhost:4444', headers, body: JSON.stringify({ inputFile: file, key }) });
   assert.equal((await bootstrap()).status, 200);
   assert.equal((await bootstrap()).status, 200);
   assert.equal(bridge.capabilityCountForTesting(), 2);
@@ -216,4 +218,34 @@ test('prunes expired preview capabilities', async (t) => {
   assert.equal(bridge.capabilityCountForTesting(), 0);
   assert.equal((await bootstrap()).status, 200);
   assert.equal(bridge.capabilityCountForTesting(), 1);
+});
+
+test('bootstrap requires the render-time key for the requested file', async () => {
+  const { root, file, bridge } = fixture();
+  const anotherFile = path.join(root, 'sub', 'another.qmd');
+  fs.mkdirSync(path.dirname(anotherFile)); fs.writeFileSync(anotherFile, 'Another QMD document.\n');
+  await bridge.start();
+  const descriptor = JSON.parse(fs.readFileSync(bridge.descriptorPathForTesting()!, 'utf8')) as {
+    endpoint: string; bootstrapSecret: string; schemaVersion: number;
+  };
+  assert.equal(descriptor.schemaVersion, 2);
+  assert.match(descriptor.bootstrapSecret, /^[A-Za-z0-9_-]{43}$/);
+  const headers: Record<string, string> = {}; headers['Content-Type'] = 'application/json';
+  const origin = 'http://localhost:4444';
+  const attempt = async (body: unknown): Promise<number> => (await request(descriptor.endpoint, '/v1/bootstrap', {
+    method: 'POST', origin, headers, body: JSON.stringify(body)
+  })).status;
+  // Any localhost page could send these; none may obtain a capability.
+  assert.equal(await attempt({ inputFile: file }), 401);
+  assert.equal(await attempt({ inputFile: file, key: 'f'.repeat(40) }), 401);
+  assert.equal(await attempt({ inputFile: file, key: previewBootstrapKey('wrong-secret', 'document.qmd') }), 401);
+  assert.equal(await attempt({ inputFile: file, key: previewBootstrapKey(descriptor.bootstrapSecret, 'sub/another.qmd') }), 401);
+  assert.equal(await attempt({ inputFile: path.join(root, 'missing.qmd'), key: previewBootstrapKey(descriptor.bootstrapSecret, 'missing.qmd') }), 401);
+  // The key is bound to the '/'-separated workspace-relative path.
+  assert.equal(await attempt({ inputFile: anotherFile, key: previewBootstrapKey(descriptor.bootstrapSecret, 'sub/another.qmd') }), 200);
+});
+
+test('previewBootstrapKey matches the Lua filter construction', () => {
+  // sha1("secret\ndocument.qmd"), as pandoc.utils.sha1 computes it.
+  assert.equal(previewBootstrapKey('secret', 'document.qmd'), 'e7c368092cfbecebe9f68baa96109b033ef8ba90');
 });

@@ -123,9 +123,11 @@ local function live_descriptor(input)
             if not decoded or type(descriptor) ~= 'table' then descriptor = nil end
             local workspace = descriptor and type(descriptor.workspace) == 'string' and normalize(descriptor.workspace)
             local port = descriptor and descriptor.endpoint and descriptor.endpoint:match('^http://127%.0%.0%.1:(%d+)$')
-            if decoded and descriptor and descriptor.schemaVersion == 1 and port and tonumber(port) > 0 and tonumber(port) < 65536
+            if decoded and descriptor and descriptor.schemaVersion == 2 and port and tonumber(port) > 0 and tonumber(port) < 65536
               and workspace and workspace ~= '' and is_absolute(workspace) and starts_with(input, workspace .. '/') and descriptor.endpoint
-              and type(descriptor.token) == 'string' and #descriptor.token == 43 and descriptor.token:match('^[A-Za-z0-9_-]+$') and type(descriptor.expiresAt) == 'string' then
+              and type(descriptor.token) == 'string' and #descriptor.token == 43 and descriptor.token:match('^[A-Za-z0-9_-]+$')
+              and type(descriptor.bootstrapSecret) == 'string' and #descriptor.bootstrapSecret == 43
+              and descriptor.bootstrapSecret:match('^[A-Za-z0-9_-]+$') and type(descriptor.expiresAt) == 'string' then
               -- ISO strings compare lexically in the format written by the extension.
               if descriptor.expiresAt > os.date('!%Y-%m-%dT%H:%M:%S') then return descriptor end
             end
@@ -617,8 +619,17 @@ function Pandoc(doc)
     -- Placement happens in the browser, which lists comments it cannot place.
     copy_summary(input, 'HTML', #comments, #comments, hidden_resolved)
   end
+  -- The preview page presents this key to bootstrap a capability for this
+  -- file (src/quartoBridge.ts previewBootstrapKey: keep the two in step). It
+  -- is bound to the workspace-relative path, so the page never holds the
+  -- secret or the file's absolute path.
+  local bridge = nil
+  if descriptor then
+    local relative = input:sub(#normalize(descriptor.workspace) + 2)
+    bridge = {endpoint = descriptor.endpoint, key = pandoc.utils.sha1(descriptor.bootstrapSecret .. '\n' .. relative)}
+  end
   local settings = {
-    bridge = descriptor and {endpoint = descriptor.endpoint} or nil, export = export,
+    bridge = bridge, export = export,
     showResolved = show_resolved, comments = comments, reviewerNote = export and reviewer_note or nil
   }
   table.insert(doc.blocks, 1, pandoc.RawBlock('html', config_script(settings)))

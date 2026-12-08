@@ -128,24 +128,35 @@ refute rg -q 'window.evil=true|collab-comments-config' "$check_root/document.htm
 
 mkdir -p "$check_root/tmp/collab-comments-preview"
 cat > "$check_root/tmp/collab-comments-preview/collab-comments-preview-probe.json" <<EOF
-{"schemaVersion":1,"workspace":"$check_root","endpoint":"http://127.0.0.1:45678","token":"$(printf 'x%.0s' {1..43})","expiresAt":"2999-01-01T00:00:00Z"}
+{"schemaVersion":2,"workspace":"$check_root","endpoint":"http://127.0.0.1:45678","token":"$(printf 'x%.0s' {1..43})","bootstrapSecret":"$(printf 'k%.0s' {1..43})","expiresAt":"2999-01-01T00:00:00Z"}
 EOF
 (cd "$check_root" && TMPDIR="$check_root/tmp" quarto render document.qmd --to html)
 refute rg -q 'collab-comments-config|127.0.0.1:45678' "$check_root/document.html"
 
 chmod 700 "$check_root/tmp/collab-comments-preview"
 cat > "$check_root/tmp/collab-comments-preview/collab-comments-preview-probe.json" <<EOF
-{"schemaVersion":1,"workspace":"$check_root","endpoint":"http://localhost:45678","token":"$(printf 'x%.0s' {1..43})","expiresAt":"2999-01-01T00:00:00Z"}
+{"schemaVersion":2,"workspace":"$check_root","endpoint":"http://localhost:45678","token":"$(printf 'x%.0s' {1..43})","bootstrapSecret":"$(printf 'k%.0s' {1..43})","expiresAt":"2999-01-01T00:00:00Z"}
 EOF
 (cd "$check_root" && TMPDIR="$check_root/tmp" quarto render document.qmd --to html)
 refute rg -q 'collab-comments-config|localhost:45678' "$check_root/document.html"
 
+# A descriptor from an older extension (schema 1, no bootstrap secret) is ignored.
 cat > "$check_root/tmp/collab-comments-preview/collab-comments-preview-probe.json" <<EOF
 {"schemaVersion":1,"workspace":"$check_root","endpoint":"http://127.0.0.1:45678","token":"$(printf 's%.0s' {1..43})","expiresAt":"2999-01-01T00:00:00Z","heartbeatAt":"2026-01-01T00:00:00Z"}
 EOF
 (cd "$check_root" && TMPDIR="$check_root/tmp" quarto render document.qmd --to html)
+refute rg -q 'collab-comments-config|127.0.0.1:45678' "$check_root/document.html"
+
+cat > "$check_root/tmp/collab-comments-preview/collab-comments-preview-probe.json" <<EOF
+{"schemaVersion":2,"workspace":"$check_root","endpoint":"http://127.0.0.1:45678","token":"$(printf 's%.0s' {1..43})","bootstrapSecret":"$(printf 'k%.0s' {1..43})","expiresAt":"2999-01-01T00:00:00Z","heartbeatAt":"2026-01-01T00:00:00Z"}
+EOF
+(cd "$check_root" && TMPDIR="$check_root/tmp" quarto render document.qmd --to html)
 rg -Fq 'http://127.0.0.1:45678' "$check_root/document.html"
 refute rg -Fq "$(printf 's%.0s' {1..43})" "$check_root/document.html"
+# The page carries the per-file bootstrap key, never the secret it comes from.
+refute rg -Fq "$(printf 'k%.0s' {1..43})" "$check_root/document.html"
+expected_key=$(printf '%s\n%s' "$(printf 'k%.0s' {1..43})" 'document.qmd' | shasum -a 1 | cut -d' ' -f1)
+rg -Fq "\"key\":\"$expected_key\"" "$check_root/document.html"
 refute rg -Fq "$check_root/document.qmd" "$check_root/document.html"
 refute rg -Fq 'window.evil=true' "$check_root/document.html"
 
