@@ -1082,7 +1082,8 @@ function handleDocumentChange(event: vscode.TextDocumentChangeEvent): void {
     const located = locateAnchor(text, {
       ...comment,
       range: provisionalRange,
-      preferRange: selectionWasEdited
+      preferRange: selectionWasEdited,
+      trustRange: true
     });
     const newRange: StoredRange = {
       start: offsetToPosition(text, located.start),

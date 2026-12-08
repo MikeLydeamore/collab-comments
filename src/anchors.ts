@@ -11,6 +11,11 @@ export interface AnchorInput {
   contextBefore?: string;
   contextAfter?: string;
   preferRange?: boolean;
+  /**
+   * The range was just transformed through a precise edit, so if it still
+   * covers `selectedText` it is kept without searching the whole document.
+   */
+  trustRange?: boolean;
 }
 
 export interface LocatedAnchor {
@@ -94,13 +99,23 @@ export function transformRange(range: StoredRange, changes: TextChange[]): Store
   return transformed;
 }
 
+// Re-anchoring every comment in a file converts several positions against the
+// same document text, so keep the index for the most recent text only.
+let cachedLineStartsText: string | undefined;
+let cachedLineStarts: number[] = [0];
+
 function lineStarts(text: string): number[] {
+  if (text === cachedLineStartsText) {
+    return cachedLineStarts;
+  }
   const starts = [0];
   for (let index = 0; index < text.length; index++) {
     if (text[index] === '\n') {
       starts.push(index + 1);
     }
   }
+  cachedLineStartsText = text;
+  cachedLineStarts = starts;
   return starts;
 }
 
@@ -245,6 +260,11 @@ function locateBetweenContexts(
 export function locateAnchor(text: string, input: AnchorInput): LocatedAnchor {
   const expectedStart = positionToOffset(text, input.range.start);
   const expectedEnd = Math.max(expectedStart, positionToOffset(text, input.range.end));
+  if (input.trustRange
+    && input.selectedText
+    && text.slice(expectedStart, expectedEnd) === input.selectedText) {
+    return { start: expectedStart, end: expectedEnd, confidence: 'exact' };
+  }
   const exact = locateByExactText(text, input, expectedStart);
 
   // Keep an exact match that is already at the transformed range. This avoids

@@ -177,3 +177,22 @@ test('follows a distinctive selection that moved with new surroundings', () => {
   assert.equal(located.confidence, 'exact');
   assert.equal(located.start, updated.indexOf(passage));
 });
+
+test('keeps a trusted range that still covers its text without second-guessing it', () => {
+  // The other "token" has the better context, but the transformed range is exact.
+  const text = 'Edit this token in place.\nEdit this token in place.\n';
+  const start = text.lastIndexOf('token');
+  const located = locateAnchor(text, {
+    range: {
+      start: offsetToPosition(text, start),
+      end: offsetToPosition(text, start + 'token'.length)
+    },
+    selectedText: 'token',
+    contextBefore: 'Edit this ',
+    contextAfter: ' in place.\nEdit',
+    trustRange: true
+  });
+
+  assert.equal(located.confidence, 'exact');
+  assert.equal(located.start, start);
+});
