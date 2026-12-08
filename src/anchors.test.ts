@@ -108,3 +108,36 @@ test('transforms a range after lines are inserted before it', () => {
     end: { line: 6, character: 7 }
   });
 });
+
+test('does not extend a range over a replacement that starts at its end', () => {
+  // "foo bar" with "foo" commented; " bar" is replaced by "X".
+  const transformed = transformRange(
+    { start: { line: 0, character: 0 }, end: { line: 0, character: 3 } },
+    [{ range: { start: { line: 0, character: 3 }, end: { line: 0, character: 7 } }, text: 'X' }]
+  );
+
+  assert.deepEqual(transformed, {
+    start: { line: 0, character: 0 },
+    end: { line: 0, character: 3 }
+  });
+});
+
+test('still grows a range over text inserted at either edge', () => {
+  const range = { start: { line: 0, character: 2 }, end: { line: 0, character: 5 } };
+  assert.deepEqual(
+    transformRange(range, [{ range: { start: range.end, end: range.end }, text: 'ab' }]),
+    { start: { line: 0, character: 2 }, end: { line: 0, character: 7 } }
+  );
+  assert.deepEqual(
+    transformRange(range, [{ range: { start: range.start, end: range.start }, text: 'ab' }]),
+    { start: { line: 0, character: 2 }, end: { line: 0, character: 7 } }
+  );
+});
+
+test('covers a replacement of exactly the commented text', () => {
+  const range = { start: { line: 0, character: 2 }, end: { line: 0, character: 5 } };
+  assert.deepEqual(
+    transformRange(range, [{ range, text: 'longer' }]),
+    { start: { line: 0, character: 2 }, end: { line: 0, character: 8 } }
+  );
+});

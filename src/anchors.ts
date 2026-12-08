@@ -48,8 +48,10 @@ function transformPosition(
   const atEnd = comparePositions(position, end) === 0;
   const insertion = comparePositions(start, end) === 0;
 
+  // A boundary at the start of a replaced (not merely inserted) span is outside
+  // that span, so it keeps its place whatever its affinity.
   if (comparePositions(position, start) < 0
-    || (atStart && affinity === 'before')) {
+    || (atStart && (affinity === 'before' || !insertion))) {
     return position;
   }
 
