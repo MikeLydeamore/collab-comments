@@ -185,7 +185,8 @@ collab-comments:
 ```
 
 Set `show-resolved: true` to include resolved threads in either exported output or
-the local preview. The filter is a no-op for non-HTML formats, revealjs, and other
+the local preview. Comments whose text can no longer be found in the page are not
+dropped: they are listed under **Comments not shown in the text** after the others. The filter is a no-op for non-HTML formats, revealjs, and other
 non-standard outputs should not use this integration.
 
 ## Word review round-trip (beta)
@@ -207,7 +208,9 @@ comments, formatted/structural selections it cannot preserve safely, and comment
 outside the rendered document. Word comment text is a literal, read-only flattened
 transcript of the opening comment, replies, and tracked changes; it is never parsed
 as Markdown or HTML. `show-resolved: true` includes resolved threads and marks their
-transcript as resolved. DOCX output never contains the local preview endpoint,
+transcript as resolved. Each skipped comment is reported on Quarto's output with
+its reason, followed by a summary such as `Word copy includes 12 of 14 comments; 2
+left out (reasons above)`: check it before sending the document. DOCX output never contains the local preview endpoint,
 capability token, or bridge descriptor.
 
 To bring a reviewed document back, save and activate the target QMD in the first

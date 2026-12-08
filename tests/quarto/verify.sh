@@ -47,6 +47,28 @@ for (const id of expected) {
 NODE
 }
 
+# Check where the page script put each comment card. Needs Playwright; the
+# check is skipped (with a message) when it is not installed.
+assert_browser_placement() {
+  local status=0
+  node tests/quarto/browser-check.js "$1" > "$check_root/browser-result.json" || status=$?
+  if [ "$status" -eq 3 ]; then
+    echo 'Skipping browser placement check: Playwright is not installed.'
+    return 0
+  fi
+  test "$status" -eq 0
+  node - "$check_root/browser-result.json" "$2" "$3" <<'NODE'
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const [file, placed, unplaced] = process.argv.slice(2);
+const result = JSON.parse(fs.readFileSync(file, 'utf8'));
+assert.deepEqual(result.errors, []);
+assert.deepEqual(result.placed, JSON.parse(placed));
+assert.deepEqual(result.unplaced, JSON.parse(unplaced));
+if (result.unplaced.length) assert.equal(result.unplacedHeading, 'Comments not shown in the text');
+NODE
+}
+
 mkdir -p "$check_root/_extensions" "$check_root/.comments"
 cp -R "$(pwd)/_extensions/collab-comments" "$check_root/_extensions/"
 cat > "$check_root/document.qmd" <<'EOF'
@@ -149,7 +171,11 @@ cat > "$check_root/.comments/collab-comments.json" <<'EOF'
 {"comments":[{"id":"safe-id","author":"Tester","timestamp":"2026-01-01T00:00:00.000Z","text":"</script><script>window.evil=true</script> café Body  with\ttabs\r\nCRLF second","filePath":"document.qmd","range":{"start":{"line":9,"character":0},"end":{"line":9,"character":4}},"selectedText":"This","replies":[],"trackedChanges":[],"resolved":false},{"id":"é","author":"Unicode Tester","timestamp":"2026-01-01T00:00:00.000Z","text":"Unicode body","filePath":"document.qmd","range":{"start":{"line":11,"character":7},"end":{"line":11,"character":9}},"selectedText":"😀","replies":[],"trackedChanges":[],"resolved":false},{"id":"ordering-id","author":"Ordering tester","timestamp":"2026-01-03T00:00:00.000Z","text":"Opening order","filePath":"document.qmd","range":{"start":{"line":13,"character":0},"end":{"line":13,"character":8}},"selectedText":"Ordering","replies":[{"id":"reply-first","author":"First responder","timestamp":"2026-01-02T00:00:00.000Z","text":"First reply"},{"id":"reply-second","author":"Second responder","timestamp":"2026-01-02T00:00:00.000Z","text":"Second reply"}],"trackedChanges":[{"id":"change-first","author":"Editor A","timestamp":"2026-01-02T00:00:00.000Z","previousText":"one","newText":"two"},{"id":"change-second","author":"Editor B","timestamp":"2026-01-02T00:00:00.000Z","previousText":"three","newText":"four"}],"resolved":false},{"id":"legacy-timestamp-id","author":"Legacy timestamp tester","timestamp":"opening-not-sorted","text":"Legacy opening","filePath":"document.qmd","range":{"start":{"line":15,"character":0},"end":{"line":15,"character":6}},"selectedText":"Legacy","replies":[{"id":"late","author":"Later responder","timestamp":"z-legacy","text":"Later by ordinal"},{"id":"early","author":"Earlier responder","timestamp":"A-legacy","text":"Earlier by ordinal"}],"trackedChanges":[],"resolved":false},{"id":"legacy-id","author":"Legacy reviewer","timestamp":"2026-01-01T00:00:00.000Z","text":"Must not range export","filePath":"document.qmd","range":{"start":{"line":9,"character":5},"end":{"line":9,"character":12}},"replies":[],"trackedChanges":[],"resolved":false},{"id":"resolved-id","author":"Resolved reviewer","timestamp":"2026-01-01T00:00:00.000Z","text":"Do not export yet","filePath":"document.qmd","range":{"start":{"line":9,"character":5},"end":{"line":9,"character":12}},"selectedText":"literal","replies":[],"trackedChanges":[],"resolved":true}]}
 EOF
 cp "$check_root/.comments/collab-comments.json" "$check_root/document-comments.json"
-(cd "$check_root" && quarto render document.qmd --to docx)
+(cd "$check_root" && quarto render document.qmd --to docx) 2> "$check_root/document-docx.err"
+# One legacy comment cannot be placed and one resolved comment is hidden: the
+# author must be told rather than left to assume every comment was included.
+rg -Fq 'skipped Word comment legacy-id: legacy comment has no stored selection text' "$check_root/document-docx.err"
+rg -Fq "/document.qmd: Word copy includes 4 of 5 comments; 1 left out (reasons above); 1 resolved not included (show-resolved: false)" "$check_root/document-docx.err"
 unzip -l "$check_root/document.docx" | rg -q 'word/comments.xml'
 unzip -p "$check_root/document.docx" word/comments.xml > "$check_root/comments.xml"
 unzip -p "$check_root/document.docx" word/document.xml > "$check_root/word-document.xml"
@@ -262,6 +288,7 @@ EOF
 test -f "$check_root/overlapping.docx"
 ! unzip -l "$check_root/overlapping.docx" | rg -q 'word/comments.xml'
 rg -Fq 'skipped Word comment overlap-id: selection is ambiguous in rendered document' "$check_root/overlapping.err"
+rg -Fq 'Word copy includes 0 of 1 comments; 1 left out (reasons above)' "$check_root/overlapping.err"
 
 # Text in table cells is counted too. The selected table occurrence and a plain
 # paragraph occurrence are ambiguous, so neither can be re-anchored in Word.
@@ -362,8 +389,9 @@ rg -q 'collab-comments-config' "$check_root/document.html"
 cat > "$check_root/.comments/collab-comments.json" <<'EOF'
 {"comments":["bad",{"filePath":"document.qmd","bogus":"MALFORMED-STATIC-COMMENT"}]}
 EOF
-(cd "$check_root" && quarto render document.qmd --to html)
+(cd "$check_root" && quarto render document.qmd --to html) 2> "$check_root/malformed-store.err"
 rg -q 'collab-comments-config' "$check_root/document.html"
+rg -Fq 'skipped comment export: comment store contains a malformed comment' "$check_root/malformed-store.err"
 ! rg -Fq '"bad"' "$check_root/document.html"
 ! rg -Fq 'MALFORMED-STATIC-COMMENT' "$check_root/document.html"
 
@@ -388,3 +416,22 @@ cat > "$check_root/.comments/collab-comments.json" <<'EOF'
 EOF
 (cd "$check_root/nested-project" && quarto render document.qmd --to html)
 rg -Fq 'Nested export text' "$check_root/nested-project/document.html"
+
+# A comment whose text is no longer in the document is still exported, and the
+# page lists it under "Comments not shown in the text" instead of dropping it.
+cat > "$check_root/unplaceable.qmd" <<'EOF'
+---
+title: Unplaceable comment fixture
+filters: [collab-comments]
+collab-comments:
+  export: true
+---
+
+This sentence is still here.
+EOF
+cat > "$check_root/.comments/collab-comments.json" <<'EOF'
+{"comments":[{"id":"placed-id","author":"Tester","timestamp":"2026-01-01T00:00:00.000Z","text":"Still anchored","filePath":"unplaceable.qmd","range":{"start":{"line":7,"character":0},"end":{"line":7,"character":13}},"selectedText":"This sentence","contextBefore":"","contextAfter":" is still here."},{"id":"gone-id","author":"Tester","timestamp":"2026-01-01T00:00:00.000Z","text":"About deleted text","filePath":"unplaceable.qmd","range":{"start":{"line":9,"character":0},"end":{"line":9,"character":15}},"selectedText":"vanished phrase","contextBefore":"An earlier ","contextAfter":" that was cut."}]}
+EOF
+(cd "$check_root" && quarto render unplaceable.qmd --to html)
+rg -Fq 'About deleted text' "$check_root/unplaceable.html"
+assert_browser_placement "$check_root/unplaceable.html" '["placed-id"]' '["gone-id"]'

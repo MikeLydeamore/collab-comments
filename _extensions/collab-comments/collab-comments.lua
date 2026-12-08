@@ -155,14 +155,17 @@ local function exported_comments(workspace, input, show_resolved)
     if not parent or parent == directory then break end
     directory = parent
   end
-  if not store_path then return {} end
+  if not store_path then return {}, 0 end
   local raw, read_error = read_file_limited(store_path, 'comment store')
   if not raw then
     io.stderr:write('[collab-comments] skipped comment export: ' .. read_error .. '\n')
-    return {}
+    return {}, 0
   end
   local ok, store = pcall(pandoc.json.decode, raw)
-  if not ok or type(store) ~= 'table' or type(store.comments) ~= 'table' then return {} end
+  if not ok or type(store) ~= 'table' or type(store.comments) ~= 'table' then
+    io.stderr:write('[collab-comments] skipped comment export: comment store is not valid JSON with a comments list\n')
+    return {}, 0
+  end
   local function valid_position(position)
     return type(position) == 'table'
       and type(position.line) == 'number' and position.line >= 0 and position.line == math.floor(position.line)
@@ -198,15 +201,23 @@ local function exported_comments(workspace, input, show_resolved)
   end
   -- Reject a malformed collection as a whole. Do not turn a partial parse of
   -- an untrusted store into an export containing a possibly unrelated entry.
-  if not valid_array(store.comments, valid_comment) then return {} end
+  if not valid_array(store.comments, valid_comment) then
+    io.stderr:write('[collab-comments] skipped comment export: comment store contains a malformed comment\n')
+    return {}, 0
+  end
   local relative = normalize(input):sub(#root + 2)
   local result = {}
+  local hidden_resolved = 0
   for _, comment in ipairs(store.comments) do
-    if valid_comment(comment) and comment.filePath == relative and (show_resolved or not comment.resolved) then
-      table.insert(result, comment)
+    if valid_comment(comment) and comment.filePath == relative then
+      if show_resolved or not comment.resolved then
+        table.insert(result, comment)
+      else
+        hidden_resolved = hidden_resolved + 1
+      end
     end
   end
-  return result
+  return result, hidden_resolved
 end
 
 local function config_script(settings)
@@ -216,6 +227,8 @@ local function config_script(settings)
   return '<script type="application/json" id="collab-comments-config">' .. json .. '</script>'
 end
 
+-- These skip lines and the summary in add_docx_comments are the author's only
+-- record of what a Word copy left out. Keep their wording stable.
 local function warning(input, comment, reason)
   io.stderr:write(string.format('[collab-comments] %s:%d: skipped Word comment %s: %s\n',
     input, (comment.range and comment.range.start and comment.range.start.line or 0) + 1,
@@ -473,7 +486,7 @@ local function add_docx_comments(doc, input, workspace, show_resolved)
     io.stderr:write('[collab-comments] skipped Word export: ' .. read_error .. '\n')
     return doc
   end
-  local selected = exported_comments(workspace, input, show_resolved)
+  local selected, hidden_resolved = exported_comments(workspace, input, show_resolved)
   local raw_candidates = {}
   for _, comment in ipairs(selected) do
     local literal, reason = selected_source_text(lines, comment)
@@ -522,6 +535,16 @@ local function add_docx_comments(doc, input, workspace, show_resolved)
     elseif not used[candidate.index] then warning(input, candidate.comment, 'selection occurs only in unsupported rendered structure')
     end
   end
+  local included = 0
+  for _, candidate in ipairs(candidates) do
+    if used[candidate.index] and not candidate.overlap and candidate.occurrences == 1 then included = included + 1 end
+  end
+  local summary = string.format('[collab-comments] %s: Word copy includes %d of %d comments', input, included, #selected)
+  if included < #selected then summary = summary .. string.format('; %d left out (reasons above)', #selected - included) end
+  if hidden_resolved > 0 then
+    summary = summary .. string.format('; %d resolved not included (show-resolved: false)', hidden_resolved)
+  end
+  io.stderr:write(summary .. '\n')
   return doc
 end
 

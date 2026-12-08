@@ -88,22 +88,6 @@ replying (see "Add a note for reviewers" below).
 
 ## Making shared copies trustworthy
 
-### Report comments left out of a shared copy
-
-**Problem.** When the DOCX copy is built, comments that cannot be matched to the
-rendered text are skipped (`add_docx_comments` in
-`_extensions/collab-comments/collab-comments.lua`). The only signal is a warning on
-Quarto's stderr, so an author can send a document believing it contains every
-comment. How the HTML export handles comments it cannot place has not been checked.
-
-**Approach.** Report a visible summary such as "12 of 14 comments included", with
-the reasons for each omission. For HTML, list comments that cannot be placed in a
-"Comments not shown in the text" section instead of dropping them. Check
-`collab-comments.js` for the current behaviour first.
-
-**Verify.** Extend `tests/quarto/verify.sh` with a document containing an
-unplaceable comment; run `npm run test:quarto`.
-
 ### Add a one-step "Share for review" command
 
 **Problem.** Producing a review copy means editing YAML options (`export`,
