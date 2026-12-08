@@ -62,6 +62,10 @@
         "title": "Collab Comments: Import Comments from Word…"
       },
       {
+        "command": "comment-tracker.shareForReview",
+        "title": "Collab Comments: Share for Review…"
+      },
+      {
         "command": "comment-tracker.deleteAllComments",
         "title": "Collab Comments: Delete All Comments"
       },
@@ -96,6 +100,11 @@
         {
           "command": "comment-tracker.addComment",
           "group": "navigation"
+        },
+        {
+          "command": "comment-tracker.shareForReview",
+          "group": "navigation",
+          "when": "resourceExtname == .qmd"
         }
       ],
       "view/title": [

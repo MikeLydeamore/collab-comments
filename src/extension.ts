@@ -29,6 +29,13 @@ import { PanelRequest } from './panelProtocol';
 import { QuartoAction, QuartoBridgeState, QuartoPreviewBridge } from './quartoBridge';
 import { mapRenderedSelection, sourceHash } from './quartoMapping';
 import {
+  describeShareReport,
+  documentUsesCollabFilter,
+  parseShareReport,
+  reviewCopyName,
+  ShareFormat
+} from './shareReport';
+import {
   appendSafeThreadTimestamp,
   candidateSummary,
   canonicalWordText,
@@ -61,6 +68,8 @@ let restoreVersion = 0;
 let showResolvedComments = false;
 let quartoBridge: QuartoPreviewBridge | undefined;
 let wordImportOutput: vscode.OutputChannel;
+let shareOutput: vscode.OutputChannel;
+let bundledFilterPath: string;
 
 const anchorConfidence = new Map<string, LocatedAnchor['confidence']>();
 const pendingTrackedChanges = new Map<string, {
@@ -96,6 +105,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   commentsTreeProvider = new CommentsTreeProvider();
   wordImportOutput = vscode.window.createOutputChannel('Collab Comments: Word Import');
+  shareOutput = vscode.window.createOutputChannel('Collab Comments: Share for Review');
+  bundledFilterPath = path.join(context.extensionPath, '_extensions', 'collab-comments', 'collab-comments.lua');
   await vscode.commands.executeCommand(
     'setContext',
     'commentTracker.showResolvedComments',
@@ -105,6 +116,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     commentHighlightDecoration,
     resolvedHighlightDecoration,
     wordImportOutput,
+    shareOutput,
     vscode.window.registerWebviewViewProvider(WebviewSurface.viewId, webviewSurface),
     vscode.window.registerTreeDataProvider('commentTrackerView', commentsTreeProvider),
     vscode.workspace.onDidChangeTextDocument(handleDocumentChange),
@@ -186,6 +198,7 @@ function registerCommands(): vscode.Disposable[] {
     ),
     vscode.commands.registerCommand('comment-tracker.exportToMarkdown', exportToMarkdown),
     vscode.commands.registerCommand('comment-tracker.importCommentsFromWord', importCommentsFromWord),
+    vscode.commands.registerCommand('comment-tracker.shareForReview', shareForReview),
     vscode.commands.registerCommand('comment-tracker.deleteAllComments', deleteAllComments),
     vscode.commands.registerCommand('comment-tracker.openReviewPanel', openReviewPanel),
     vscode.commands.registerCommand(
@@ -1286,14 +1299,30 @@ async function exportToMarkdown(): Promise<void> {
 const MAX_PANDOC_STDERR_BYTES = 16 * 1024;
 const MAX_WORD_IMPORT_QMD_BYTES = 20 * 1024 * 1024;
 
-interface PandocResult {
+interface QuartoResult {
   stdout: string;
   stderr: string;
 }
 
-function runQuartoPandoc(docxPath: string, cancellation: vscode.CancellationToken): Promise<PandocResult> {
+interface QuartoRunOptions {
+  /** What is being done, for error messages: "Quarto Pandoc", "Quarto render". */
+  label: string;
+  maxStdoutBytes: number;
+  maxStderrBytes: number;
+  cancelledMessage: string;
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+function runQuarto(
+  args: string[],
+  options: QuartoRunOptions,
+  cancellation: vscode.CancellationToken
+): Promise<QuartoResult> {
   return new Promise((resolve, reject) => {
-    const process = spawn('quarto', ['pandoc', docxPath, '--track-changes=all', '--to=json'], {
+    const process = spawn('quarto', args, {
+      cwd: options.cwd,
+      env: options.env,
       shell: false,
       windowsHide: true
     });
@@ -1302,7 +1331,7 @@ function runQuartoPandoc(docxPath: string, cancellation: vscode.CancellationToke
     let stdoutBytes = 0;
     let stderrBytes = 0;
     let finished = false;
-    const finish = (error?: Error, result?: PandocResult): void => {
+    const finish = (error?: Error, result?: QuartoResult): void => {
       if (finished) {return;}
       finished = true;
       cancellationSubscription.dispose();
@@ -1311,20 +1340,20 @@ function runQuartoPandoc(docxPath: string, cancellation: vscode.CancellationToke
     };
     const cancellationSubscription = cancellation.onCancellationRequested(() => {
       process.kill();
-      finish(new Error('Word import was cancelled.'));
+      finish(new Error(options.cancelledMessage));
     });
     process.stdout.on('data', (chunk: Buffer) => {
       stdoutBytes += chunk.length;
-      if (stdoutBytes > MAX_PANDOC_JSON_BYTES) {
+      if (stdoutBytes > options.maxStdoutBytes) {
         process.kill();
-        finish(new Error(`Pandoc JSON exceeds the ${MAX_PANDOC_JSON_BYTES} byte safety limit.`));
+        finish(new Error(`${options.label} output exceeds the ${options.maxStdoutBytes} byte safety limit.`));
       } else {
         stdout.push(chunk);
       }
     });
     process.stderr.on('data', (chunk: Buffer) => {
-      if (stderrBytes < MAX_PANDOC_STDERR_BYTES) {
-        const remaining = MAX_PANDOC_STDERR_BYTES - stderrBytes;
+      if (stderrBytes < options.maxStderrBytes) {
+        const remaining = options.maxStderrBytes - stderrBytes;
         stderr.push(chunk.subarray(0, remaining));
         stderrBytes += Math.min(chunk.length, remaining);
       }
@@ -1333,12 +1362,21 @@ function runQuartoPandoc(docxPath: string, cancellation: vscode.CancellationToke
     process.on('close', code => {
       const result = { stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8') };
       if (code !== 0) {
-        finish(new Error(`Quarto Pandoc failed (exit ${code ?? 'unknown'}): ${result.stderr.trim() || 'no diagnostic output'}`));
+        finish(new Error(`${options.label} failed (exit ${code ?? 'unknown'}): ${result.stderr.trim() || 'no diagnostic output'}`));
       } else {
         finish(undefined, result);
       }
     });
   });
+}
+
+function runQuartoPandoc(docxPath: string, cancellation: vscode.CancellationToken): Promise<QuartoResult> {
+  return runQuarto(['pandoc', docxPath, '--track-changes=all', '--to=json'], {
+    label: 'Quarto Pandoc',
+    maxStdoutBytes: MAX_PANDOC_JSON_BYTES,
+    maxStderrBytes: MAX_PANDOC_STDERR_BYTES,
+    cancelledMessage: 'Word import was cancelled.'
+  }, cancellation);
 }
 
 interface WordImportTarget {
@@ -1391,6 +1429,173 @@ function describeWordCandidate(candidate: WordImportCandidate): string {
   return candidate.kind;
 }
 
+// Quarto prints its resolved options for every render, so allow far more
+// diagnostic output than a Pandoc read, but still bound it.
+const MAX_SHARE_OUTPUT_BYTES = 4 * 1024 * 1024;
+// Read by the collab-comments Lua filter.
+const SHARE_ENVIRONMENT_VARIABLE = 'COLLAB_COMMENTS_SHARE';
+
+interface ShareChoice extends vscode.QuickPickItem {
+  format: ShareFormat;
+}
+
+async function shareForReview(): Promise<void> {
+  const editor = vscode.window.activeTextEditor;
+  const filePath = editor && relativeFilePath(editor.document.uri);
+  if (!editor || !filePath || path.extname(filePath).toLowerCase() !== '.qmd') {
+    vscode.window.showErrorMessage('Open a QMD file in the first workspace folder to share it for review.');
+    return;
+  }
+  const document = editor.document;
+  if (document.isDirty) {
+    const choice = await vscode.window.showWarningMessage(
+      'Save the QMD file before making a review copy?',
+      { modal: true },
+      'Save'
+    );
+    if (choice !== 'Save' || !await document.save()) {
+      return;
+    }
+  }
+  // The copy is rendered from the store on disk: it must match what is shown.
+  if (!await ensureStoreCurrent()) {
+    return;
+  }
+  const choice = await vscode.window.showQuickPick<ShareChoice>([
+    {
+      label: 'Word document (.docx)',
+      detail: 'Reviewers reply with Word comments, which you can import back.',
+      format: 'docx'
+    },
+    {
+      label: 'Web page (.html)',
+      detail: 'A single read-only file with the comments beside the text, to email or upload.',
+      format: 'html'
+    }
+  ], { placeHolder: 'Share a review copy as…' });
+  if (!choice) {
+    return;
+  }
+  const format = choice.format;
+  const sourcePath = document.uri.fsPath;
+  const directory = path.dirname(sourcePath);
+  const outputName = reviewCopyName(
+    sourcePath,
+    format,
+    new Date(),
+    name => fs.existsSync(path.join(directory, name))
+  );
+
+  let output: string;
+  try {
+    output = await vscode.window.withProgress({
+      location: vscode.ProgressLocation.Notification,
+      title: `Collab Comments: Rendering ${outputName}`,
+      cancellable: true
+    }, (_, cancellation) => renderReviewCopy(sourcePath, format, outputName, cancellation));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    shareOutput.appendLine(`Rendering ${outputName} failed: ${message}`);
+    shareOutput.show(true);
+    vscode.window.showErrorMessage(`The review copy was not created: ${message}`);
+    return;
+  }
+
+  const report = parseShareReport(output);
+  const candidates = [
+    report.outputFile && path.resolve(directory, report.outputFile),
+    report.outputFile && workspaceFolder && path.resolve(workspaceFolder.uri.fsPath, report.outputFile),
+    path.join(directory, outputName)
+  ].filter((candidate): candidate is string => Boolean(candidate));
+  const outputPath = candidates.find(candidate => fs.existsSync(candidate));
+  logShareReport(outputName, report, filePath);
+  if (!outputPath) {
+    shareOutput.show(true);
+    vscode.window.showErrorMessage(`Quarto finished, but ${outputName} could not be found.`);
+    return;
+  }
+
+  const problems = report.storeProblems.length > 0 || !report.summary;
+  const leftOut = report.skipped.length > 0
+    || (report.summary !== undefined && report.summary.included < report.summary.total);
+  const description = report.storeProblems.length > 0
+    ? `The comments could not be read, so it contains none: ${report.storeProblems.join('; ')}.`
+    : describeShareReport(report, format);
+  const message = `Saved ${path.basename(outputPath)}. ${description}`;
+  const actions = ['Open', 'Show in Folder', ...(problems || leftOut ? ['Show Details'] : [])];
+  const selected = problems
+    ? await vscode.window.showWarningMessage(message, ...actions)
+    : await vscode.window.showInformationMessage(message, ...actions);
+  if (selected === 'Open') {
+    await vscode.env.openExternal(vscode.Uri.file(outputPath));
+  } else if (selected === 'Show in Folder') {
+    await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(outputPath));
+  } else if (selected === 'Show Details') {
+    shareOutput.show(true);
+  }
+}
+
+async function renderReviewCopy(
+  sourcePath: string,
+  format: ShareFormat,
+  outputName: string,
+  cancellation: vscode.CancellationToken
+): Promise<string> {
+  const directory = path.dirname(sourcePath);
+  const inspect = await runQuarto(['inspect', sourcePath], {
+    label: 'Quarto inspect',
+    maxStdoutBytes: MAX_SHARE_OUTPUT_BYTES,
+    maxStderrBytes: MAX_PANDOC_STDERR_BYTES,
+    cancelledMessage: 'Sharing for review was cancelled.',
+    cwd: directory
+  }, cancellation);
+  let inspected: unknown;
+  try {
+    inspected = JSON.parse(inspect.stdout) as unknown;
+  } catch {
+    throw new Error('Quarto inspect returned invalid JSON.');
+  }
+  const args = ['render', sourcePath, '--to', format, '--output', outputName];
+  if (format === 'html') {
+    // One self-contained file that can be emailed, scripts included.
+    args.push('-M', 'embed-resources:true');
+  }
+  // A document that already lists the filter runs it itself; adding the
+  // bundled copy as well would export every comment twice.
+  if (!documentUsesCollabFilter(inspected)) {
+    args.push('--lua-filter', bundledFilterPath);
+  }
+  shareOutput.appendLine(`quarto ${args.join(' ')}`);
+  const result = await runQuarto(args, {
+    label: 'Quarto render',
+    maxStdoutBytes: MAX_SHARE_OUTPUT_BYTES,
+    maxStderrBytes: MAX_SHARE_OUTPUT_BYTES,
+    cancelledMessage: 'Sharing for review was cancelled.',
+    cwd: directory,
+    // Turns on the copy's comments for this render only; the source is untouched.
+    env: { ...process.env, [SHARE_ENVIRONMENT_VARIABLE]: format }
+  }, cancellation);
+  return `${result.stdout}\n${result.stderr}`;
+}
+
+function logShareReport(outputName: string, report: ReturnType<typeof parseShareReport>, filePath: string): void {
+  shareOutput.appendLine(`${outputName}:`);
+  for (const problem of report.storeProblems) {
+    shareOutput.appendLine(`  Comments not read: ${problem}`);
+  }
+  if (report.summary) {
+    const { included, total, hiddenResolved } = report.summary;
+    shareOutput.appendLine(`  Included ${included} of ${total} comments; ${hiddenResolved} resolved not included.`);
+  } else {
+    shareOutput.appendLine('  The collab-comments filter printed no summary.');
+  }
+  for (const skipped of report.skipped) {
+    const comment = commentStore.comments.find(item => item.id === skipped.commentId && item.filePath === filePath);
+    const text = comment ? ` "${comment.text.replace(/\s+/g, ' ').slice(0, 60)}"` : '';
+    shareOutput.appendLine(`  Left out: line ${skipped.line}${text}: ${skipped.reason}`);
+  }
+}
+
 async function importCommentsFromWord(): Promise<void> {
   const target = wordImportTarget();
   if (!target || !await ensureStoreCurrent()) {return;}
@@ -1414,7 +1619,7 @@ async function importCommentsFromWord(): Promise<void> {
     vscode.window.showErrorMessage(`Select a readable .docx file no larger than ${MAX_DOCX_BYTES} bytes.`);
     return;
   }
-  let pandoc: PandocResult;
+  let pandoc: QuartoResult;
   try {
     pandoc = await vscode.window.withProgress({
       location: vscode.ProgressLocation.Notification,

@@ -24,7 +24,7 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(String(error)));
     await page.goto(pathToFileURL(path.resolve(process.argv[2])).href);
-    await page.waitForSelector('#collab-comments-tray');
+    await page.waitForSelector('#collab-comments-tray', { state: 'attached' });
     const result = await page.evaluate(() => {
       const ids = selector => [...document.querySelectorAll(selector)].map(card => card.dataset.commentId);
       const list = document.querySelector('.collab-comments-unplaced-list');

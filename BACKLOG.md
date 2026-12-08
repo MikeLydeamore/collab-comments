@@ -88,22 +88,6 @@ replying (see "Add a note for reviewers" below).
 
 ## Making shared copies trustworthy
 
-### Add a one-step "Share for review" command
-
-**Problem.** Producing a review copy means editing YAML options (`export`,
-`docx-comments`, `show-resolved`) and rendering by hand.
-
-**Approach.** A VS Code command that renders the current QMD to DOCX (or HTML) with
-comments enabled, without changing the source file (for example, by passing a
-temporary metadata file to `quarto render`), into a clearly named output such as
-`report-review-2026-12-08.docx`. It should show the omission summary from the item
-above. For HTML, produce a single self-contained file (`embed-resources: true`) that
-can be emailed; nothing currently tests that the comment scripts still work when
-embedded, so add that check.
-
-**Verify.** `npm run test:quarto` with an embedded-resources case; manual run of the
-command.
-
 ### Add a note for reviewers inside the shared copy
 
 **Problem.** Reviewers receive a document with no explanation of how to take part.

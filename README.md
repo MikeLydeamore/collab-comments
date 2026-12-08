@@ -189,6 +189,31 @@ the local preview. Comments whose text can no longer be found in the page are no
 dropped: they are listed under **Comments not shown in the text** after the others. The filter is a no-op for non-HTML formats, revealjs, and other
 non-standard outputs should not use this integration.
 
+## Sharing a review copy
+
+To send a document out for review, open the QMD and run **Collab Comments: Share
+for Review…** (also in the editor context menu for QMD files). Choose:
+
+- **Word document (.docx)**: comments become native Word comments; bring the
+  reviewers' replies back with the Word import below.
+- **Web page (.html)**: a single self-contained, read-only file with the comments
+  beside the text, suitable for email.
+
+The copy is saved next to the QMD as `<name>-review-<date>.docx` (or `.html`);
+an existing copy is never overwritten, a `-2`, `-3`, … suffix is added instead. In
+a Quarto project with an `output-dir`, Quarto puts it there. The command renders with
+comments turned on for that one render: it does not change the QMD or its YAML,
+and it works whether or not the document lists `filters: [collab-comments]` (if it
+does not, the extension supplies its own copy of the filter). Resolved comments
+follow the document's `show-resolved` setting.
+
+When rendering finishes, a notification says how many comments the copy includes,
+for example "It includes 12 of 14 comments. 2 could not be placed in the text and
+were left out." **Show Details** lists each comment left out, with its line and
+reason, in the **Collab Comments: Share for Review** output channel. Rendering
+needs Quarto on the `PATH`, and it runs any code in the document, as
+`quarto render` does.
+
 ## Word review round-trip (beta)
 
 Native Word comments are separately opt-in for DOCX output; enabling HTML `export`

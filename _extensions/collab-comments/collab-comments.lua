@@ -227,12 +227,29 @@ local function config_script(settings)
   return '<script type="application/json" id="collab-comments-config">' .. json .. '</script>'
 end
 
--- These skip lines and the summary in add_docx_comments are the author's only
--- record of what a Word copy left out. Keep their wording stable.
+-- Comment IDs come from the untrusted store. Strip control characters so an
+-- ID cannot start a forged line in the report below.
+local function report_text(value)
+  return (tostring(value or '?'):gsub('%c', '?'))
+end
+
+-- These skip lines and the copy summaries are the author's only record of
+-- what a shared copy left out. The Share for Review command parses them
+-- (src/shareReport.ts): keep the two in step.
 local function warning(input, comment, reason)
   io.stderr:write(string.format('[collab-comments] %s:%d: skipped Word comment %s: %s\n',
-    input, (comment.range and comment.range.start and comment.range.start.line or 0) + 1,
-    comment.id or '?', reason))
+    report_text(input), (comment.range and comment.range.start and comment.range.start.line or 0) + 1,
+    report_text(comment.id), reason))
+end
+
+local function copy_summary(input, kind, included, total, hidden_resolved)
+  local summary = string.format('[collab-comments] %s: %s copy includes %d of %d comments',
+    report_text(input), kind, included, total)
+  if included < total then summary = summary .. string.format('; %d left out (reasons above)', total - included) end
+  if hidden_resolved > 0 then
+    summary = summary .. string.format('; %d resolved not included (show-resolved: false)', hidden_resolved)
+  end
+  io.stderr:write(summary .. '\n')
 end
 
 local function source_lines(input)
@@ -539,12 +556,7 @@ local function add_docx_comments(doc, input, workspace, show_resolved)
   for _, candidate in ipairs(candidates) do
     if used[candidate.index] and not candidate.overlap and candidate.occurrences == 1 then included = included + 1 end
   end
-  local summary = string.format('[collab-comments] %s: Word copy includes %d of %d comments', input, included, #selected)
-  if included < #selected then summary = summary .. string.format('; %d left out (reasons above)', #selected - included) end
-  if hidden_resolved > 0 then
-    summary = summary .. string.format('; %d resolved not included (show-resolved: false)', hidden_resolved)
-  end
-  io.stderr:write(summary .. '\n')
+  copy_summary(input, 'Word', included, #selected, hidden_resolved)
   return doc
 end
 
@@ -554,6 +566,10 @@ function Pandoc(doc)
   local export = config_value(doc.meta, 'export', false)
   local docx_comments = config_value(doc.meta, 'docx-comments', false)
   local show_resolved = config_value(doc.meta, 'show-resolved', false)
+  -- The Share for Review command sets this for a single render, so a review
+  -- copy includes comments without the author editing the document's YAML.
+  local share = os.getenv('COLLAB_COMMENTS_SHARE')
+  if share == 'docx' then docx_comments = true elseif share == 'html' then export = true end
   if quarto.doc.is_format('docx') then
     return docx_comments and add_docx_comments(doc, input, workspace, show_resolved) or doc
   end
@@ -567,9 +583,15 @@ function Pandoc(doc)
     name = 'collab-comments', version = '0.1.0',
     scripts = {'collab-comments-anchor.js', 'collab-comments.js'}, stylesheets = {'collab-comments.css'}
   })
+  local comments, hidden_resolved = {}, 0
+  if export then
+    comments, hidden_resolved = exported_comments(workspace, input, show_resolved)
+    -- Placement happens in the browser, which lists comments it cannot place.
+    copy_summary(input, 'HTML', #comments, #comments, hidden_resolved)
+  end
   local settings = {
     bridge = descriptor and {endpoint = descriptor.endpoint} or nil, export = export,
-    showResolved = show_resolved, comments = export and exported_comments(workspace, input, show_resolved) or {}
+    showResolved = show_resolved, comments = comments
   }
   table.insert(doc.blocks, 1, pandoc.RawBlock('html', config_script(settings)))
   return doc

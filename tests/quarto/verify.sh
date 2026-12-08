@@ -435,3 +435,38 @@ EOF
 (cd "$check_root" && quarto render unplaceable.qmd --to html)
 rg -Fq 'About deleted text' "$check_root/unplaceable.html"
 assert_browser_placement "$check_root/unplaceable.html" '["placed-id"]' '["gone-id"]'
+
+# "Share for review" renders: the extension adds its bundled filter on the
+# command line when the document does not list it, and turns on the copy's
+# comments with COLLAB_COMMENTS_SHARE instead of editing the YAML.
+cat > "$check_root/share.qmd" <<'EOF'
+---
+title: Share fixture
+---
+
+This sentence is shared for review.
+EOF
+cat > "$check_root/.comments/collab-comments.json" <<'EOF'
+{"comments":[{"id":"share-id","author":"Tester","timestamp":"2026-01-01T00:00:00.000Z","text":"Shared comment body","filePath":"share.qmd","range":{"start":{"line":4,"character":0},"end":{"line":4,"character":13}},"selectedText":"This sentence","contextBefore":"","contextAfter":" is shared for review.","replies":[],"trackedChanges":[],"resolved":false},{"id":"share-resolved","author":"Tester","timestamp":"2026-01-01T00:00:00.000Z","text":"Resolved share comment","filePath":"share.qmd","range":{"start":{"line":4,"character":14},"end":{"line":4,"character":16}},"selectedText":"is","replies":[],"trackedChanges":[],"resolved":true}]}
+EOF
+bundled_filter="$(pwd)/_extensions/collab-comments/collab-comments.lua"
+(cd "$check_root" && quarto render share.qmd --to docx --output share-plain.docx --lua-filter "$bundled_filter")
+! unzip -l "$check_root/share-plain.docx" | rg -q 'word/comments.xml'
+(cd "$check_root" && COLLAB_COMMENTS_SHARE=docx quarto render share.qmd --to docx --output share-review.docx --lua-filter "$bundled_filter") 2> "$check_root/share-docx.err"
+unzip -p "$check_root/share-review.docx" word/comments.xml | rg -Fq 'Shared comment body'
+! unzip -p "$check_root/share-review.docx" word/comments.xml | rg -Fq 'Resolved share comment'
+rg -Fq '/share.qmd: Word copy includes 1 of 1 comments; 1 resolved not included (show-resolved: false)' "$check_root/share-docx.err"
+(cd "$check_root" && COLLAB_COMMENTS_SHARE=html quarto render share.qmd --to html --output share-review.html -M embed-resources:true --lua-filter "$bundled_filter") 2> "$check_root/share-html.err"
+rg -Fq '/share.qmd: HTML copy includes 1 of 1 comments; 1 resolved not included (show-resolved: false)' "$check_root/share-html.err"
+test ! -e "$check_root/share-review_files"
+! rg -q '<script src=' "$check_root/share-review.html"
+! rg -Fq '127.0.0.1' "$check_root/share-review.html"
+assert_browser_placement "$check_root/share-review.html" '["share-id"]' '[]'
+
+# A forged report line in a comment ID must not reach Quarto's output intact.
+cat > "$check_root/.comments/collab-comments.json" <<'EOF'
+{"comments":[{"id":"x\n[collab-comments] /forged.qmd: Word copy includes 9 of 9 comments","author":"Tester","timestamp":"2026-01-01T00:00:00.000Z","text":"Forged","filePath":"share.qmd","range":{"start":{"line":4,"character":0},"end":{"line":4,"character":4}},"selectedText":"Gone","replies":[],"trackedChanges":[],"resolved":false}]}
+EOF
+(cd "$check_root" && COLLAB_COMMENTS_SHARE=docx quarto render share.qmd --to docx --output share-forged.docx --lua-filter "$bundled_filter") 2> "$check_root/share-forged.err"
+! rg -q '^\[collab-comments\] /forged.qmd' "$check_root/share-forged.err"
+rg -Fq '/share.qmd: Word copy includes 0 of 1 comments; 1 left out (reasons above)' "$check_root/share-forged.err"
