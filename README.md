@@ -266,7 +266,8 @@ also turns it on, with `true`, for copies rendered with `docx-comments` or
 
 A web review copy has a reviewer mode. A reviewer selects text and chooses
 **Comment** or **Suggest a change** (which asks for the replacement text), or clicks
-**Reply** on one of your comments. Their feedback is shown beside the text, kept in
+**Reply** on one of your comments. They can edit or delete their own feedback until
+they send it. Their feedback is shown beside the text, kept in
 their browser (so it survives closing the page), and never sent anywhere: when they
 are done they click **Download my feedback** and send you the `.json` file. The
 copy changes nothing on their side or yours.

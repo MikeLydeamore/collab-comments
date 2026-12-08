@@ -619,6 +619,16 @@
       revealAfterLayout(item.type === 'reply' ? item.threadId : id);
     };
 
+    // Change the text of one of the reviewer's own items; its id, selection
+    // (or thread) and timestamp stay as they were.
+    const editFeedback = (id, changes) => {
+      changeFeedback(() => {
+        const item = feedback.items.find(entry => entry.id === id);
+        if (item) Object.assign(item, changes);
+      });
+      revealAfterLayout(feedback.items.find(entry => entry.id === id)?.threadId || id);
+    };
+
     const removeFeedback = id => changeFeedback(() => {
       feedback.items = feedback.items.filter(item => item.id !== id);
     });
@@ -651,7 +661,10 @@
       render();
     };
 
-    const feedbackModal = (kind, selected) => {
+    // The dialog for a new comment, suggestion or reply, or (given `existing`,
+    // one of the reviewer's own items) for editing one. For a reply,
+    // `selected` is { threadId, text: the thread's selected text }.
+    const feedbackModal = (kind, selected, existing) => {
       const box = document.createElement('dialog');
       box.className = 'collab-comments-modal';
       const author = document.createElement('input');
@@ -660,11 +673,12 @@
       author.maxLength = 200;
       const replacement = document.createElement('textarea');
       replacement.rows = 3;
-      replacement.value = selected?.text || '';
+      replacement.value = existing ? existing.newText : selected?.text || '';
       replacement.maxLength = MAX_FEEDBACK_TEXT;
       const body = document.createElement('textarea');
       body.rows = kind === 'suggestion' ? 2 : 4;
       body.maxLength = MAX_FEEDBACK_TEXT;
+      body.value = existing?.text || '';
       body.placeholder = kind === 'suggestion' ? 'Why? (optional)' : kind === 'reply' ? 'Reply…' : 'Add a comment…';
 
       const save = () => {
@@ -684,7 +698,8 @@
           return;
         }
         feedback.reviewer = name;
-        if (kind === 'suggestion') addFeedback({ type: 'suggestion', selection: selected, newText, text: value });
+        if (existing) editFeedback(existing.id, kind === 'suggestion' ? { newText, text: value } : { text: value });
+        else if (kind === 'suggestion') addFeedback({ type: 'suggestion', selection: selected, newText, text: value });
         else if (kind === 'reply') addFeedback({ type: 'reply', threadId: selected.threadId, text: value });
         else addFeedback({ type: 'comment', selection: selected, text: value });
         box.close();
@@ -692,9 +707,11 @@
 
       const footer = document.createElement('div');
       footer.className = 'collab-comments-modal-footer';
-      const saveLabel = kind === 'suggestion' ? 'Suggest' : kind === 'reply' ? 'Reply' : 'Comment';
-      footer.append(button('Cancel', () => box.close(), 'ghost'), button(saveLabel, save));
-      const title = kind === 'suggestion' ? 'Suggest a change' : kind === 'reply' ? 'Reply' : 'New comment';
+      const newLabel = kind === 'suggestion' ? 'Suggest' : kind === 'reply' ? 'Reply' : 'Comment';
+      footer.append(button('Cancel', () => box.close(), 'ghost'), button(existing ? 'Save' : newLabel, save));
+      const newTitle = kind === 'suggestion' ? 'Suggest a change' : kind === 'reply' ? 'Reply' : 'New comment';
+      const editTitle = kind === 'suggestion' ? 'Edit suggestion' : kind === 'reply' ? 'Edit reply' : 'Edit comment';
+      const title = existing ? editTitle : newTitle;
       box.append(text('h3', title));
       const quote = selectionQuote(selected?.text);
       if (quote) box.append(quote);
@@ -717,14 +734,17 @@
       'collab-comments-pending-label',
     );
 
-    const pendingReply = item => {
+    const pendingReply = (item, threadText) => {
       const entry = document.createElement('div');
       entry.className = 'collab-comments-reply collab-comments-mine';
       entry.append(avatar(feedback.reviewer));
       const bodyBox = document.createElement('div');
       bodyBox.className = 'collab-comments-reply-body';
       bodyBox.append(meta(feedback.reviewer || 'You', item.timestamp), pendingLabel(), text('p', item.text));
-      bodyBox.append(button('Delete', () => removeFeedback(item.id), 'collab-comments-link danger'));
+      bodyBox.append(
+        button('Edit', () => feedbackModal('reply', { threadId: item.threadId, text: threadText }, item), 'collab-comments-link'),
+        button('Delete', () => removeFeedback(item.id), 'collab-comments-link danger'),
+      );
       entry.append(bodyBox);
       return entry;
     };
@@ -749,7 +769,10 @@
       }
       const actions = document.createElement('div');
       actions.className = 'collab-comments-actions';
-      actions.append(button('Delete', () => removeFeedback(item.id), 'danger'));
+      actions.append(
+        button('Edit', () => feedbackModal(item.type, item.selection, item)),
+        button('Delete', () => removeFeedback(item.id), 'danger'),
+      );
       card.append(actions);
       return card;
     };
@@ -961,7 +984,7 @@
       }
       if (reviewing) {
         const mine = feedback.items.filter(entry => entry.type === 'reply' && entry.threadId === comment.id);
-        for (const item of mine) repliesBox.append(pendingReply(item));
+        for (const item of mine) repliesBox.append(pendingReply(item, comment.selectedText));
       }
       if (repliesBox.children.length) card.append(repliesBox);
       controls(card, comment, repliesBox);

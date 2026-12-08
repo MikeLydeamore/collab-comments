@@ -136,9 +136,13 @@ assert.equal(result.mine, 3, 'comment, suggestion and reply survive a reload');
 assert.equal(result.feedback.format, 'collab-comments-feedback');
 assert.equal(result.feedback.reviewer, 'Robin Reviewer');
 assert.deepEqual(result.feedback.items.map(item => item.type), ['comment', 'suggestion', 'reply']);
-const [comment, suggestion] = result.feedback.items;
+const [comment, suggestion, reply] = result.feedback.items;
 assert.equal(comment.selection.text, commentText);
 assert.equal(comment.text, 'Please cite a source <b>here</b>.');
+// The comment and the reply were edited: same item, new text.
+assert.deepEqual(result.editDialog, { title: 'Edit comment', text: 'First draft of a comment.' });
+assert.equal(comment.id, result.commentId);
+assert.equal(reply.text, 'Agreed.');
 assert.equal(suggestion.selection.text, suggestionText);
 // Context is document text only, never the embedded configuration script.
 for (const item of [comment, suggestion]) {

@@ -1,6 +1,7 @@
 // Drive reviewer mode in a rendered review copy with headless Chromium: add a
-// comment, a suggested edit, and a reply, reload to check they were kept,
-// then download the feedback file and print it. Usage:
+// comment, a suggested edit, and a reply, edit the comment and the reply,
+// reload to check they were kept, then download the feedback file and print
+// it. Usage:
 //   node feedback-check.js <copy.html> <comment selection> <suggestion selection> <output.json>
 // Exit code 3 means Playwright is not installed.
 const { execSync } = require('child_process');
@@ -62,8 +63,16 @@ async function select(page, needle) {
     await select(page, commentText);
     await page.click('.collab-comments-selection-tools button:text-is("Comment")');
     await page.fill('dialog input', 'Robin Reviewer');
-    await page.fill('dialog textarea >> nth=0', 'Please cite a source <b>here</b>.');
+    await page.fill('dialog textarea >> nth=0', 'First draft of a comment.');
     await page.click('dialog .collab-comments-modal-footer button:text-is("Comment")');
+
+    // Editing reopens the dialog filled in and keeps the item's id.
+    const mineCard = page.locator('.collab-comments-card.collab-comments-mine');
+    const commentId = await mineCard.getAttribute('data-comment-id');
+    await mineCard.locator('.collab-comments-actions button:text-is("Edit")').click();
+    const editDialog = { title: await page.textContent('dialog h3'), text: await page.inputValue('dialog textarea >> nth=0') };
+    await page.fill('dialog textarea >> nth=0', 'Please cite a source <b>here</b>.');
+    await page.click('dialog .collab-comments-modal-footer button:text-is("Save")');
 
     await select(page, suggestionText);
     await page.click('.collab-comments-selection-tools button:text-is("Suggest a change")');
@@ -71,8 +80,11 @@ async function select(page, needle) {
     await page.click('dialog .collab-comments-modal-footer button:text-is("Suggest")');
 
     await page.click('.collab-comments-card:not(.collab-comments-mine) .collab-comments-actions button:text-is("Reply")');
-    await page.fill('dialog textarea', 'Agreed.');
+    await page.fill('dialog textarea', 'Agree');
     await page.click('dialog .collab-comments-modal-footer button:text-is("Reply")');
+    await page.click('.collab-comments-reply.collab-comments-mine button:text-is("Edit")');
+    await page.fill('dialog textarea', 'Agreed.');
+    await page.click('dialog .collab-comments-modal-footer button:text-is("Save")');
 
     // Feedback survives a reload (it is kept in this browser's storage).
     await page.reload();
@@ -86,7 +98,7 @@ async function select(page, needle) {
     ]);
     await download.saveAs(output);
     const downloadedName = download.suggestedFilename();
-    console.log(JSON.stringify({ errors, mine, bar, downloadedName, feedback: JSON.parse(fs.readFileSync(output, 'utf8')) }));
+    console.log(JSON.stringify({ errors, mine, bar, downloadedName, commentId, editDialog, feedback: JSON.parse(fs.readFileSync(output, 'utf8')) }));
   } finally {
     await browser.close();
   }
