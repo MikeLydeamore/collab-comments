@@ -15,25 +15,6 @@ These come from a review of `_extensions/collab-comments/collab-comments.js` and
 comments) and using it in Chrome. Items marked *from the code* were not seen in
 the browser: they need the live preview bridge, which wasn't running.
 
-### The comment panel collapses Quarto's table of contents
-
-With the filter on, a page with `toc: true` shows only a collapsed "Table of
-contents" toggle above an empty column. Rendering the same page without the
-filter shows the full table of contents. The tray is an `<aside>` added to
-`<body>`, and Quarto likely treats it as margin content and hides the sidebar
-table of contents to make room. Find out what triggers it (start with the element
-type and where the tray is placed), then keep the table of contents visible.
-Either move the comments out of its way or give the page a layout where both fit.
-
-### Comment cards cover the text at mid-size widths
-
-The tray is `position: absolute; right: 1rem; width: min(21rem, 30vw)`, placed
-without regard to the text column. In a 1000px-wide window the cards cover the
-last ~50px of every line beside them. Below 900px a media query moves the tray
-under the document, so the problem is between about 900px and 1200px. Place the
-tray from the text column's right edge, or reserve room for it. Check at 900,
-1000, 1200 and 1440px.
-
 ### The feedback bar covers comment cards
 
 In reviewer mode, the fixed "Your feedback … / Download my feedback" bar at the

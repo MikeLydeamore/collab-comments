@@ -27,8 +27,11 @@
     let bridge;
     const live = () => Boolean(bridge?.endpoint && bridge?.token && bridge?.filePath);
     const root = document.querySelector('main, article, #quarto-document-content') || document.body;
-    const tray = document.createElement('aside');
+    // Not an <aside>: Quarto treats every aside as margin content and collapses
+    // its table of contents when one overlaps it.
+    const tray = document.createElement('div');
     tray.id = 'collab-comments-tray';
+    tray.setAttribute('role', 'complementary');
     tray.setAttribute('aria-label', 'Document comments');
     document.body.append(tray);
 
@@ -362,6 +365,51 @@
           if (window.confirm('Delete this reply?')) call({ type: 'delete-reply', threadId: comment.id, replyId: item.id });
         }, 'collab-comments-link danger'));
       }
+    };
+
+    // ---- Tray column -------------------------------------------------------
+
+    // The tray gets a column of its own at the right of the window: the body
+    // is padded by the tray's width so the page (text, and Quarto's table of
+    // contents) lays itself out in the rest. When the page cannot shrink
+    // enough to leave room for even a narrow tray, the cards are stacked
+    // under the document instead.
+    const MIN_TRAY_WIDTH = 240;
+    const MAX_TRAY_WIDTH = 336;
+    const TRAY_GAP = 16;
+    const ownUi = `${uiSelector}, dialog, script, style`;
+
+    // Right edge of the page's own content, as laid out now.
+    const contentRight = () => {
+      const candidates = new Set([...document.body.children, ...root.children]);
+      if (root.parentElement) for (const child of root.parentElement.children) candidates.add(child);
+      for (const toc of document.querySelectorAll('#TOC, #quarto-margin-sidebar')) candidates.add(toc);
+      let right = 0;
+      for (const element of candidates) {
+        if (element.matches(ownUi)) continue;
+        const style = getComputedStyle(element);
+        if (style.position === 'fixed' || style.display === 'none') continue;
+        const box = element.getBoundingClientRect();
+        if (box.width > 0) right = Math.max(right, box.right);
+      }
+      return right;
+    };
+
+    const placeTray = hasCards => {
+      const html = document.documentElement;
+      html.classList.remove('collab-comments-side', 'collab-comments-stacked');
+      if (!hasCards) return;
+      const viewport = html.clientWidth;
+      let width = Math.round(Math.min(MAX_TRAY_WIDTH, Math.max(MIN_TRAY_WIDTH, viewport * 0.28)));
+      html.style.setProperty('--collab-comments-tray-width', `${width}px`);
+      html.classList.add('collab-comments-side');
+      const overflow = contentRight() - (viewport - width - 2 * TRAY_GAP);
+      if (overflow > 0) width -= Math.ceil(overflow);
+      if (width < MIN_TRAY_WIDTH) {
+        html.classList.replace('collab-comments-side', 'collab-comments-stacked');
+        return;
+      }
+      html.style.setProperty('--collab-comments-tray-width', `${width}px`);
     };
 
     // Place each card level with its text, pushing cards down so none overlap.
@@ -766,6 +814,7 @@
         const unplacedCount = unplaced.querySelectorAll('.collab-comments-card:not(.collab-comments-mine)').length;
         note(cards.length - mineRanges.length, unplacedCount);
       }
+      placeTray(cards.length > 0 || showUnplaced);
       layout(cards, showUnplaced ? unplaced : undefined);
       paintHighlights(activeRanges, resolvedRanges, mineRanges);
       if (reviewing) feedbackBar();

@@ -221,7 +221,10 @@ collab-comments:
 
 Set `show-resolved: true` to include resolved threads in either exported output or
 the local preview. Comments whose text can no longer be found in the page are not
-dropped: they are listed under **Comments not shown in the text** after the others. The filter is a no-op for non-HTML formats, revealjs, and other
+dropped: they are listed under **Comments not shown in the text** after the others.
+In the page, comments get a column of their own at the right, and the rest of the page
+(including Quarto's table of contents) is laid out beside it; when the window is too
+narrow for both, the comments are listed under the document instead. The filter is a no-op for non-HTML formats, revealjs, and other
 non-standard outputs should not use this integration.
 
 ## Sharing a review copy
