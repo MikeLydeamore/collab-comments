@@ -15,15 +15,6 @@ These come from a review of `_extensions/collab-comments/collab-comments.js` and
 comments) and using it in Chrome. Items marked *from the code* were not seen in
 the browser: they need the live preview bridge, which wasn't running.
 
-### Make `collab-comments.js` readable before changing it
-
-Nearly all of the script sits on a few very long lines. `render()` alone is a
-single line of about 3,000 characters. That makes every item below hard to
-review. Split it into named functions, one statement per line, with no change in
-behaviour. `npm run test:quarto` (including the Playwright checks in
-`browser-check.js` and `feedback-check.js`) must pass unchanged. Do this as its
-own commit, before any of the fixes below.
-
 ### The comment panel collapses Quarto's table of contents
 
 With the filter on, a page with `toc: true` shows only a collapsed "Table of
