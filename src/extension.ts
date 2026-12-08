@@ -911,8 +911,12 @@ async function setTreeCommentResolved(
 async function deleteComment(): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   const filePath = editor ? relativeFilePath(editor.document.uri) : undefined;
-  if (!filePath || !await ensureStoreCurrent()) {
+  if (!filePath) {
     vscode.window.showInformationMessage('No tracked file is currently open.');
+    return;
+  }
+  // ensureStoreCurrent explains why the store cannot be changed.
+  if (!await ensureStoreCurrent()) {
     return;
   }
   const comments = commentStore.comments.filter(comment => comment.filePath === filePath);
@@ -981,7 +985,11 @@ async function deleteReplyInteractive(): Promise<void> {
 }
 
 async function deleteAllComments(): Promise<void> {
-  if (!await ensureStoreCurrent() || commentStore.comments.length === 0) {
+  // ensureStoreCurrent explains why the store cannot be changed.
+  if (!await ensureStoreCurrent()) {
+    return;
+  }
+  if (commentStore.comments.length === 0) {
     vscode.window.showInformationMessage('There are no comments to delete.');
     return;
   }

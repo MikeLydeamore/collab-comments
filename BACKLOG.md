@@ -186,9 +186,6 @@ port), so decide on the approach first.
 
 ### Minor
 
-- `deleteComment` and `deleteAllComments` in `src/extension.ts` report "No
-  tracked file is currently open" or "There are no comments to delete" when the
-  real problem is that the comments store is dirty or invalid.
 - Word import cancels with "store changed during review" if a commented file is
   edited while the import's selection list is open, because the edit updates
   stored ranges and fails the `JSON.stringify` comparison.
