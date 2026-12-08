@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { randomUUID } from 'crypto';
-import { CommentData, CommentStore } from './model';
+import { CommentData, CommentReplyData, CommentStore } from './model';
 import { MappedSelection, mapRenderedSelection } from './quartoMapping';
 
 /** Limits applied before untrusted DOCX/Pandoc content reaches the store. */
@@ -23,12 +23,22 @@ export interface WordComment {
   selectedText: string;
   contextBefore: string;
   contextAfter: string;
+  /**
+   * The earliest Word comment over the identical range. Word writes a reply's
+   * markers beside its parent's, and Pandoc does not report the parent link.
+   */
+  sameRangeAs?: string;
 }
 
 export type WordImportCandidate =
   | { kind: 'new'; wordComment: WordComment; comment: CommentData }
   | { kind: 'unchanged'; wordComment: WordComment; existingId: string }
   | { kind: 'changed'; wordComment: WordComment; existingId: string; replyText: string; replyAuthor: string; replyTimestamp: string }
+  /**
+   * A Word comment threaded as a reply: to an existing local thread
+   * (existingId), or to the new thread created from parentWordId.
+   */
+  | { kind: 'reply'; wordComment: WordComment; existingId?: string; parentWordId: string; reply: CommentReplyData }
   | { kind: 'ambiguous'; wordComment: WordComment; reason: string }
   | { kind: 'conflict'; wordComment: WordComment; reason: string }
   | { kind: 'invalid'; wordId?: string; reason: string };
@@ -503,8 +513,17 @@ function walkInlines(
       completedComment.end + WORD_CONTEXT_LENGTH
     );
   }
+  const ordered = [...completed].sort((left, right) => left.start - right.start
+    || left.end - right.end || Number(left.comment.wordId) - Number(right.comment.wordId));
+  for (let index = 1; index < ordered.length; index++) {
+    const previous = ordered[index - 1];
+    const current = ordered[index];
+    if (previous.start === current.start && previous.end === current.end) {
+      current.comment.sameRangeAs = previous.comment.sameRangeAs ?? previous.comment.wordId;
+    }
+  }
   if (!invalidStructure) {
-    for (const completedComment of completed) {
+    for (const completedComment of ordered) {
       comments.push(completedComment.comment);
       seenIds.add(completedComment.comment.wordId);
     }
@@ -794,7 +813,27 @@ export function prepareWordImport(
   const result: WordImportCandidate[] = extracted.invalid.map(item => ({ kind: 'invalid', ...item }));
   const relevant = store.comments.filter(comment => comment.filePath === filePath);
   const provenance = provenanceIndex(relevant);
+  // Where each Word comment ended up, so a later comment over the same range
+  // can be threaded onto it as a reply.
+  const placed = new Map<string, { existing?: CommentData; created?: CommentData }>();
+  const unplaced = new Set<string>();
   for (const wordComment of extracted.comments) {
+    const before = result.length;
+    prepareOne(wordComment);
+    const outcome = result[before];
+    if (outcome?.kind === 'new') {
+      placed.set(wordComment.wordId, { created: outcome.comment });
+    } else if (outcome?.kind === 'unchanged' || outcome?.kind === 'changed') {
+      placed.set(wordComment.wordId, { existing: relevant.find(comment => comment.id === outcome.existingId) });
+    } else if (outcome?.kind === 'reply') {
+      placed.set(wordComment.wordId, placed.get(outcome.parentWordId) ?? {});
+    } else {
+      unplaced.add(wordComment.wordId);
+    }
+  }
+  return result;
+
+  function prepareOne(wordComment: WordComment): void {
     const mapped = mapRenderedSelection(source, {
       text: wordComment.selectedText,
       before: wordComment.contextBefore,
@@ -802,12 +841,12 @@ export function prepareWordImport(
     });
     if (!mapped) {
       result.push({ kind: 'ambiguous', wordComment, reason: 'selection cannot be mapped uniquely to saved QMD text' });
-      continue;
+      return;
     }
     const known = knownIdentityMatches(wordComment.wordId, relevant, provenance);
     if (known.length > 1) {
       result.push({ kind: 'conflict', wordComment, reason: 'Word ID collides with multiple local threads' });
-      continue;
+      return;
     }
     if (known.length === 1) {
       const match = known[0];
@@ -830,7 +869,7 @@ export function prepareWordImport(
             replyAuthor: `Word import: ${wordComment.author}`, replyTimestamp });
         }
       }
-      continue;
+      return;
     }
     const semantic = relevant.filter(comment => semanticIdentityMatches(wordComment, mapped, comment));
     if (semantic.length === 1) {
@@ -846,11 +885,36 @@ export function prepareWordImport(
             replyAuthor: `Word import: ${wordComment.author}`, replyTimestamp });
         }
       }
-      continue;
+      return;
     }
     if (semantic.length > 1) {
       result.push({ kind: 'conflict', wordComment, reason: 'multiple local threads have the same semantic fingerprint' });
-      continue;
+      return;
+    }
+    if (wordComment.sameRangeAs !== undefined) {
+      const parentId = wordComment.sameRangeAs;
+      const parent = placed.get(parentId);
+      const target = parent?.existing ?? parent?.created;
+      if (!target) {
+        result.push({ kind: 'ambiguous', wordComment, reason: unplaced.has(parentId)
+          ? 'Word reply to a comment that was not imported'
+          : 'Word reply whose parent comment was not found' });
+        return;
+      }
+      const replyAuthor = `Word import: ${wordComment.author}`;
+      if (target.replies.some(reply => reply.author === replyAuthor && sameText(reply.text, wordComment.text))) {
+        result.push({ kind: 'unchanged', wordComment, existingId: target.id });
+        return;
+      }
+      const proposed = wordComment.timestampReliable === false ? importTimestamp : wordComment.timestamp;
+      const timestamp = appendSafeThreadTimestamp(target, proposed);
+      if (timestamp === undefined) {
+        result.push({ kind: 'conflict', wordComment, reason: 'no safe timestamp is available after existing thread activity' });
+        return;
+      }
+      result.push({ kind: 'reply', wordComment, existingId: parent?.existing?.id, parentWordId: parentId,
+        reply: { id: randomUUID(), author: replyAuthor, timestamp, text: wordComment.text } });
+      return;
     }
     result.push({
       kind: 'new',
@@ -863,12 +927,11 @@ export function prepareWordImport(
       }
     });
   }
-  return result;
 }
 
 export function candidateSummary(candidates: WordImportCandidate[]): Record<WordImportCandidate['kind'], number> {
   return candidates.reduce((summary, candidate) => {
     summary[candidate.kind]++;
     return summary;
-  }, { new: 0, unchanged: 0, changed: 0, ambiguous: 0, conflict: 0, invalid: 0 });
+  }, { new: 0, unchanged: 0, changed: 0, reply: 0, ambiguous: 0, conflict: 0, invalid: 0 });
 }

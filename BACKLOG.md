@@ -51,19 +51,6 @@ explicit action by the author.
 **Verify.** Test the pure apply/refuse decision; try apply, refuse and undo in the
 Extension Development Host.
 
-### Surface Word replies that are not imported
-
-**Problem.** Clicking **Reply** on a comment is the natural thing to do in Word, but
-the README says Word-native replies are "flattened/ignored". Reviewers' replies may
-silently disappear.
-
-**Approach.** First test with a real DOCX what Pandoc exposes for a reply. At
-minimum: count replies that cannot be imported and say so in the import summary.
-Add a short note to the Word copy telling reviewers to add a new comment instead of
-replying (see "Add a note for reviewers" below).
-
-**Verify.** Manual round trip with a DOCX containing replies.
-
 ## Making shared copies trustworthy
 
 ### Add a note for reviewers inside the shared copy
@@ -72,8 +59,7 @@ replying (see "Add a note for reviewers" below).
 
 **Approach.** HTML: a short banner, e.g. "This copy has 8 comments. Click
 highlighted text to read them." DOCX: a short first-page note explaining how to
-comment, that Track Changes edits are welcome, and that they should add a new
-comment rather than replying. Make it optional, on by default for review copies.
+comment and reply, and that Track Changes edits are welcome. Make it optional, on by default for review copies.
 
 ## HTML reviewing (later, optional)
 

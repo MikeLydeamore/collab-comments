@@ -195,7 +195,7 @@ To send a document out for review, open the QMD and run **Collab Comments: Share
 for Review…** (also in the editor context menu for QMD files). Choose:
 
 - **Word document (.docx)**: comments become native Word comments; bring the
-  reviewers' replies back with the Word import below.
+  reviewers' comments and replies back with the Word import below.
 - **Web page (.html)**: a single self-contained, read-only file with the comments
   beside the text, suitable for email.
 
@@ -260,10 +260,12 @@ retains its Word timestamp. Imports never edit QMD,
 overwrite text, delete/resolve local threads,
 or treat Word deletions as local deletions. Comments still import when reviewers
 edited the commented text with Track Changes on: the selection is matched using the
-text as it was before their edits, which is what the QMD still contains. Word-native replies and resolved state
-are currently flattened/ignored because Pandoc's portable comment representation
-does not expose a reliable relationship model; direct OOXML parsing is intentionally
-not used. Detailed safe-skip diagnostics are available in the **Collab Comments:
+text as it was before their edits, which is what the QMD still contains. Replies made with Word's **Reply** button are imported as `Word import: <author>`
+replies on their comment's thread. Pandoc does not say which comment a reply
+belongs to, so the import uses where Word puts replies: a later Word comment over
+exactly the same text as an earlier one is treated as a reply to it. A reply whose
+parent comment is skipped is skipped too and listed in the output channel. Word's
+resolved state is ignored; direct OOXML parsing is intentionally not used. Detailed safe-skip diagnostics are available in the **Collab Comments:
 Word Import** output channel.
 
 ## Installation

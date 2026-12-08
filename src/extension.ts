@@ -1426,6 +1426,7 @@ function wordImportTarget(): WordImportTarget | undefined {
 function describeWordCandidate(candidate: WordImportCandidate): string {
   if (candidate.kind === 'new') {return `New · line ${candidate.comment.range.start.line + 1} · ${candidate.wordComment.author}`;}
   if (candidate.kind === 'changed') {return `Changed · ${candidate.replyAuthor}`;}
+  if (candidate.kind === 'reply') {return `Reply · ${candidate.wordComment.author}`;}
   return candidate.kind;
 }
 
@@ -1653,8 +1654,8 @@ async function importCommentsFromWord(): Promise<void> {
       wordImportOutput.appendLine(`${candidate.kind}: ${candidate.reason}`);
     }
   }
-  const safe = candidates.filter((candidate): candidate is Extract<WordImportCandidate, { kind: 'new' | 'changed' }> =>
-    candidate.kind === 'new' || candidate.kind === 'changed');
+  const safe = candidates.filter((candidate): candidate is Extract<WordImportCandidate, { kind: 'new' | 'changed' | 'reply' }> =>
+    candidate.kind === 'new' || candidate.kind === 'changed' || candidate.kind === 'reply');
   if (safe.length === 0) {
     vscode.window.showInformationMessage(`No Word changes to import. ${summary.unchanged} unchanged; ${summary.ambiguous + summary.conflict + summary.invalid} skipped.`);
     if (summary.ambiguous + summary.conflict + summary.invalid > 0) {wordImportOutput.show(true);}
@@ -1663,10 +1664,10 @@ async function importCommentsFromWord(): Promise<void> {
   const choices = await vscode.window.showQuickPick(safe.map(candidate => ({
     label: describeWordCandidate(candidate),
     description: candidate.wordComment.selectedText.slice(0, 120),
-    detail: candidate.kind === 'new' ? candidate.wordComment.text.slice(0, 240) : candidate.replyText.slice(0, 240),
+    detail: candidate.kind === 'changed' ? candidate.replyText.slice(0, 240) : candidate.wordComment.text.slice(0, 240),
     picked: true,
     candidate
-  })), { canPickMany: true, placeHolder: `${summary.new} new and ${summary.changed} changed comments are safe to import` });
+  })), { canPickMany: true, placeHolder: `${summary.new} new, ${summary.changed} changed and ${summary.reply} replies are safe to import` });
   if (!choices?.length) {return;}
   const accepted = choices.map(choice => choice.candidate);
   const acceptedSummary = candidateSummary(accepted);
@@ -1685,9 +1686,37 @@ async function importCommentsFromWord(): Promise<void> {
     return;
   }
   const next = structuredClone(commentStore);
+  const created = new Map<string, CommentData>();
   for (const candidate of accepted) {
     if (candidate.kind === 'new') {
-      next.comments.push(candidate.comment);
+      const comment = structuredClone(candidate.comment);
+      next.comments.push(comment);
+      created.set(candidate.wordComment.wordId, comment);
+    }
+  }
+  for (const candidate of accepted) {
+    if (candidate.kind === 'new') {
+      continue;
+    } else if (candidate.kind === 'reply') {
+      const target = candidate.existingId === undefined
+        ? created.get(candidate.parentWordId)
+        : next.comments.find(comment => comment.id === candidate.existingId);
+      // A reply to a new Word comment that was not selected has nowhere to go.
+      if (!target) {
+        if (candidate.existingId === undefined) {continue;}
+        vscode.window.showWarningMessage('The comments store changed during review. Import was cancelled; run it again for a fresh preview.');
+        return;
+      }
+      if (target.replies.some(reply => reply.author === candidate.reply.author
+        && canonicalWordText(reply.text) === canonicalWordText(candidate.reply.text))) {
+        continue;
+      }
+      const replyTimestamp = appendSafeThreadTimestamp(target, candidate.reply.timestamp);
+      if (!replyTimestamp) {
+        vscode.window.showWarningMessage('Word import was cancelled because the selected replies cannot be ordered safely after existing thread activity.');
+        return;
+      }
+      target.replies.push({ ...candidate.reply, timestamp: replyTimestamp });
     } else {
       const existing = next.comments.find(comment => comment.id === candidate.existingId);
       if (!existing) {
@@ -1717,7 +1746,7 @@ async function importCommentsFromWord(): Promise<void> {
     await restoreAllThreads();
     return;
   }
-  wordImportOutput.appendLine(`Imported ${accepted.length} selected change(s): ${acceptedSummary.new} new, ${acceptedSummary.changed} changed; ${summary.unchanged} unchanged in the reviewed document.`);
+  wordImportOutput.appendLine(`Imported ${accepted.length} selected change(s): ${acceptedSummary.new} new, ${acceptedSummary.changed} changed, ${acceptedSummary.reply} replies; ${summary.unchanged} unchanged in the reviewed document.`);
   vscode.window.showInformationMessage(`Imported ${accepted.length} Word comment change${accepted.length === 1 ? '' : 's'}.`);
 }
 

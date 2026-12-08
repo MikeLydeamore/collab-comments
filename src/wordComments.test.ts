@@ -474,5 +474,47 @@ test('maps comments on reviewer-edited text back to the saved QMD', () => {
   const candidates = prepareWordImport(extracted, source, 'document.qmd', { comments: [] });
   const fresh = candidates.filter(candidate => candidate.kind === 'new');
   assert.deepEqual(fresh.map(candidate => candidate.kind === 'new' && candidate.comment.selectedText),
-    ['the quick brown fox jumps', 'plain words', 'shared range', 'shared range']);
+    ['the quick brown fox jumps', 'plain words', 'shared range']);
+});
+
+const REPLY_SOURCE = 'Alpha the quick brown fox jumps over the dog.\n\nBeta some plain words here.\n\nGamma shared range ends.\n';
+
+test('threads a Word reply onto the new thread created from its parent', () => {
+  const extracted = extractWordComments(trackedChangesFixture(), '2026-03-01T00:00:00.000Z');
+  assert.equal(extracted.comments.find(comment => comment.wordId === '5')?.sameRangeAs, '4');
+  assert.equal(extracted.comments.find(comment => comment.wordId === '4')?.sameRangeAs, undefined);
+  const candidates = prepareWordImport(extracted, REPLY_SOURCE, 'document.qmd', { comments: [] });
+  const reply = candidates.find(candidate => candidate.kind === 'reply');
+  assert.ok(reply && reply.kind === 'reply');
+  assert.equal(reply.existingId, undefined);
+  assert.equal(reply.parentWordId, '4');
+  assert.equal(reply.reply.author, 'Word import: Dee');
+  assert.equal(reply.reply.text, 'Yes, it is.');
+  assert.equal(candidateSummary(candidates).reply, 1);
+});
+
+test('threads a Word reply onto an existing thread once', () => {
+  const extracted = extractWordComments(trackedChangesFixture(), '2026-03-01T00:00:00.000Z');
+  const first = prepareWordImport(extracted, REPLY_SOURCE, 'document.qmd', { comments: [] }, '2026-03-01T00:00:00.000Z');
+  const parent = first.find(candidate => candidate.kind === 'new' && candidate.wordComment.wordId === '4');
+  assert.ok(parent && parent.kind === 'new');
+  const existing: CommentData = structuredClone(parent.comment);
+  const store: CommentStore = { comments: [existing] };
+  const second = prepareWordImport(extracted, REPLY_SOURCE, 'document.qmd', store, '2026-03-02T00:00:00.000Z');
+  const reply = second.find(candidate => 'wordComment' in candidate && candidate.wordComment.wordId === '5');
+  assert.ok(reply && reply.kind === 'reply');
+  assert.equal(reply.existingId, existing.id);
+  existing.replies.push(reply.reply);
+  const third = prepareWordImport(extracted, REPLY_SOURCE, 'document.qmd', store, '2026-03-03T00:00:00.000Z');
+  const again = third.find(candidate => 'wordComment' in candidate && candidate.wordComment.wordId === '5');
+  assert.equal(again?.kind, 'unchanged');
+});
+
+test('reports a Word reply whose parent cannot be imported', () => {
+  const extracted = extractWordComments(trackedChangesFixture(), '2026-03-01T00:00:00.000Z');
+  // The parent's range is repeated, so it cannot be mapped uniquely.
+  const repeated = REPLY_SOURCE + '\nGamma shared range ends.\n';
+  const candidates = prepareWordImport(extracted, repeated, 'document.qmd', { comments: [] });
+  const reply = candidates.find(candidate => 'wordComment' in candidate && candidate.wordComment.wordId === '5');
+  assert.equal(reply?.kind, 'ambiguous');
 });
