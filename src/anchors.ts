@@ -22,6 +22,12 @@ export interface LocatedAnchor {
 const CONTEXT_LENGTH = 80;
 const CONTEXT_SEARCH_LENGTH = 40;
 const MAX_CONTEXT_GAP = 10_000;
+// An exact match away from the expected position must be backed by this many
+// matching context characters; a shared space either side is not evidence.
+const MIN_CONTEXT_EVIDENCE = 8;
+// A selection this long that occurs exactly once is treated as the same passage
+// even when it moved and its surroundings changed.
+const MIN_DISTINCTIVE_LENGTH = 16;
 
 function comparePositions(left: StoredPosition, right: StoredPosition): number {
   return left.line - right.line || left.character - right.character;
@@ -168,23 +174,34 @@ function locateByExactText(text: string, input: AnchorInput, expected: number): 
     return undefined;
   }
 
-  let best = occurrences[0];
+  if (occurrences.length === 1 && selected.trim().length >= MIN_DISTINCTIVE_LENGTH) {
+    return { start: occurrences[0], end: occurrences[0] + selected.length, confidence: 'exact' };
+  }
+
+  // Never settle on another occurrence merely because it is nearby: a short
+  // selection such as "the" recurs throughout a document, and moving a thread
+  // onto an unrelated copy is worse than keeping its position.
+  let best: number | undefined;
   let bestScore = Number.NEGATIVE_INFINITY;
   for (const candidate of occurrences) {
     const before = text.slice(Math.max(0, candidate - CONTEXT_LENGTH), candidate);
     const after = text.slice(candidate + selected.length, candidate + selected.length + CONTEXT_LENGTH);
-    const contextScore =
-      matchingSuffix(before, input.contextBefore ?? '') * 8
-      + matchingPrefix(after, input.contextAfter ?? '') * 8;
+    const contextMatch = matchingSuffix(before, input.contextBefore ?? '')
+      + matchingPrefix(after, input.contextAfter ?? '');
+    if (candidate !== expected && contextMatch < MIN_CONTEXT_EVIDENCE) {
+      continue;
+    }
     const distancePenalty = Math.min(Math.abs(candidate - expected) / 100, 100);
-    const score = contextScore - distancePenalty;
+    const score = contextMatch * 8 - distancePenalty;
     if (score > bestScore) {
       best = candidate;
       bestScore = score;
     }
   }
 
-  return { start: best, end: best + selected.length, confidence: 'exact' };
+  return best === undefined
+    ? undefined
+    : { start: best, end: best + selected.length, confidence: 'exact' };
 }
 
 function usefulBeforeContext(context: string | undefined): string {

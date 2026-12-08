@@ -226,6 +226,7 @@ Word Import** output channel.
 ## Tips
 
 - Comments re-anchor using selected text and surrounding context after edits, pulls, and rebases
+- If a comment's text can't be found reliably (for example, a short phrase whose sentence was rewritten), it stays at its last known position and shows a warning icon in the Review Comments view instead of moving to another copy of the same words
 - Quarto previews map new selections and preserve anchors across source line wrapping, inline code, and rendered citations
 - Rapid edits to commented text are combined into a single tracked-change entry
 - Threads show a merge button only when an uninterrupted interval contains multiple tracked changes

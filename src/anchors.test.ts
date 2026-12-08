@@ -141,3 +141,39 @@ test('covers a replacement of exactly the commented text', () => {
     { start: { line: 0, character: 2 }, end: { line: 0, character: 8 } }
   );
 });
+
+test('does not jump to an unrelated repeated match after an external rewrite', () => {
+  const original = 'Intro line.\nWe measured the response carefully here.\nLater, the cat sat.\n';
+  const start = original.indexOf('the response');
+  const range = {
+    start: offsetToPosition(original, start),
+    end: offsetToPosition(original, start + 'the'.length)
+  };
+  const updated = 'Intro line.\nWe totally rewrote this sentence now.\nLater, the cat sat.\n';
+
+  const located = locateAnchor(updated, {
+    range,
+    ...captureAnchor(original, start, start + 'the'.length)
+  });
+
+  assert.equal(located.confidence, 'position');
+  assert.notEqual(located.start, updated.indexOf('the cat'));
+});
+
+test('follows a distinctive selection that moved with new surroundings', () => {
+  const passage = 'a distinctive moved passage';
+  const original = `First paragraph.\n\n${passage}\n\nLast paragraph.\n`;
+  const start = original.indexOf(passage);
+  const updated = `Brand new opening.\n\nLast paragraph.\n\n${passage}\n`;
+
+  const located = locateAnchor(updated, {
+    range: {
+      start: offsetToPosition(original, start),
+      end: offsetToPosition(original, start + passage.length)
+    },
+    ...captureAnchor(original, start, start + passage.length)
+  });
+
+  assert.equal(located.confidence, 'exact');
+  assert.equal(located.start, updated.indexOf(passage));
+});
