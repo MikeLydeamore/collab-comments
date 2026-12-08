@@ -6,6 +6,39 @@ node --test tests/quarto/anchor.test.js
 check_root=$(mktemp -d "${TMPDIR:-/tmp}/collab-comments-quarto.XXXXXX")
 trap 'rm -rf "$check_root"' EXIT
 
+# `! cmd` never trips errexit, so negative checks go through these helpers.
+# rg exits 1 for "no match"; any other non-zero status is a broken check
+# (for example a missing file) and must not pass as "absent".
+refute() {
+  local status=0
+  "$@" || status=$?
+  if [ "$status" -eq 0 ]; then
+    echo "verify.sh:${BASH_LINENO[${#BASH_LINENO[@]}-2]}: unexpected match: $*" >&2
+    exit 1
+  elif [ "$status" -ne 1 ]; then
+    echo "verify.sh:${BASH_LINENO[${#BASH_LINENO[@]}-2]}: check could not run (exit $status): $*" >&2
+    exit 1
+  fi
+}
+
+# Pandoc always writes a word/comments.xml part, empty when there are no
+# comments, so "no Word comments" means no <w:comment> element in it.
+# Capture first so a missing or unreadable archive fails instead of passing.
+refute_docx_comments() {
+  local listing comments=''
+  listing=$(unzip -l "$1")
+  if rg -q 'word/comments\.xml' <<<"$listing"; then
+    comments=$(unzip -p "$1" word/comments.xml)
+  fi
+  refute rg -q '<w:comment[[:space:]>]' <<<"$comments"
+}
+
+refute_zip_member_text() {
+  local content
+  content=$(unzip -p "$1" "$2")
+  refute rg -Fq "$3" <<<"$content"
+}
+
 assert_docx_marker_counts() {
   local marker_id="$1"
   local marker
@@ -86,30 +119,30 @@ cat > "$check_root/.comments/collab-comments.json" <<'EOF'
 EOF
 
 (cd "$check_root" && quarto render document.qmd --to html)
-! rg -q 'window.evil=true|collab-comments-config' "$check_root/document.html"
+refute rg -q 'window.evil=true|collab-comments-config' "$check_root/document.html"
 
 mkdir -p "$check_root/tmp/collab-comments-preview"
 cat > "$check_root/tmp/collab-comments-preview/collab-comments-preview-probe.json" <<EOF
 {"schemaVersion":1,"workspace":"$check_root","endpoint":"http://127.0.0.1:45678","token":"$(printf 'x%.0s' {1..43})","expiresAt":"2999-01-01T00:00:00Z"}
 EOF
 (cd "$check_root" && TMPDIR="$check_root/tmp" quarto render document.qmd --to html)
-! rg -q 'collab-comments-config|127.0.0.1:45678' "$check_root/document.html"
+refute rg -q 'collab-comments-config|127.0.0.1:45678' "$check_root/document.html"
 
 chmod 700 "$check_root/tmp/collab-comments-preview"
 cat > "$check_root/tmp/collab-comments-preview/collab-comments-preview-probe.json" <<EOF
 {"schemaVersion":1,"workspace":"$check_root","endpoint":"http://localhost:45678","token":"$(printf 'x%.0s' {1..43})","expiresAt":"2999-01-01T00:00:00Z"}
 EOF
 (cd "$check_root" && TMPDIR="$check_root/tmp" quarto render document.qmd --to html)
-! rg -q 'collab-comments-config|localhost:45678' "$check_root/document.html"
+refute rg -q 'collab-comments-config|localhost:45678' "$check_root/document.html"
 
 cat > "$check_root/tmp/collab-comments-preview/collab-comments-preview-probe.json" <<EOF
 {"schemaVersion":1,"workspace":"$check_root","endpoint":"http://127.0.0.1:45678","token":"$(printf 's%.0s' {1..43})","expiresAt":"2999-01-01T00:00:00Z","heartbeatAt":"2026-01-01T00:00:00Z"}
 EOF
 (cd "$check_root" && TMPDIR="$check_root/tmp" quarto render document.qmd --to html)
 rg -Fq 'http://127.0.0.1:45678' "$check_root/document.html"
-! rg -Fq "$(printf 's%.0s' {1..43})" "$check_root/document.html"
-! rg -Fq "$check_root/document.qmd" "$check_root/document.html"
-! rg -Fq 'window.evil=true' "$check_root/document.html"
+refute rg -Fq "$(printf 's%.0s' {1..43})" "$check_root/document.html"
+refute rg -Fq "$check_root/document.qmd" "$check_root/document.html"
+refute rg -Fq 'window.evil=true' "$check_root/document.html"
 
 sed -i.bak 's/export: false/export: true/' "$check_root/document.qmd"
 (cd "$check_root" && TMPDIR="$check_root/tmp" quarto render document.qmd --to html)
@@ -118,8 +151,8 @@ rg -Fq 'window.evil=true' "$check_root/document.html"
 rg -Fq '"author":"Tester"' "$check_root/document.html"
 rg -Fq 'document.qmd' "$check_root/document.html"
 rg -Fq '\u003c/script\u003e' "$check_root/document.html"
-! rg -Fq 'http://127.0.0.1:45678' "$check_root/document.html"
-! rg -q '<script>window.evil=true</script>' "$check_root/document.html"
+refute rg -Fq 'http://127.0.0.1:45678' "$check_root/document.html"
+refute rg -q '<script>window.evil=true</script>' "$check_root/document.html"
 
 cat > "$check_root/reveal.qmd" <<'EOF'
 ---
@@ -131,7 +164,7 @@ format: revealjs
 Slide text.
 EOF
 (cd "$check_root" && quarto render reveal.qmd)
-! rg -q 'collab-comments-config' "$check_root/reveal.html"
+refute rg -q 'collab-comments-config' "$check_root/reveal.html"
 cat > "$check_root/dashboard.qmd" <<'EOF'
 ---
 title: Dashboard fixture
@@ -142,10 +175,10 @@ format: dashboard
 Dashboard text.
 EOF
 (cd "$check_root" && quarto render dashboard.qmd)
-! rg -q 'collab-comments-config' "$check_root/dashboard.html"
+refute rg -q 'collab-comments-config' "$check_root/dashboard.html"
 (cd "$check_root" && quarto render document.qmd --to docx)
 test -f "$check_root/document.docx"
-! unzip -l "$check_root/document.docx" | rg -q 'word/comments.xml'
+refute_docx_comments "$check_root/document.docx"
 
 # DOCX comments are a separate explicit opt-in. Verify the native Word parts,
 # deterministic range IDs, literal hostile text, Unicode, and resolved filtering.
@@ -184,8 +217,8 @@ rg -Fq 'Unicode Tester' "$check_root/comments.xml"
 rg -Fq 'Unicode body' "$check_root/comments.xml"
 rg -Fq 'window.evil=true' "$check_root/comments.xml"
 rg -Fq 'café' "$check_root/comments.xml"
-! rg -Fq 'Resolved reviewer' "$check_root/comments.xml"
-! rg -Fq 'Legacy reviewer' "$check_root/comments.xml"
+refute rg -Fq 'Resolved reviewer' "$check_root/comments.xml"
+refute rg -Fq 'Legacy reviewer' "$check_root/comments.xml"
 rg -Fq 'w:commentRangeStart w:id="1481058377"' "$check_root/word-document.xml"
 rg -Fq 'w:commentRangeStart w:id="965176182"' "$check_root/word-document.xml"
 rg -Fq 'w:commentRangeStart w:id="1322354704"' "$check_root/word-document.xml"
@@ -194,9 +227,9 @@ assert_docx_marker_counts 1481058377
 assert_docx_marker_counts 965176182
 assert_docx_marker_counts 1322354704
 assert_docx_marker_counts 1709996011
-! rg -Fq '127.0.0.1' "$check_root/comments.xml"
-! rg -Fq 'collab-comments-preview' "$check_root/comments.xml"
-! rg -Fq 'token' "$check_root/comments.xml"
+refute rg -Fq '127.0.0.1' "$check_root/comments.xml"
+refute rg -Fq 'collab-comments-preview' "$check_root/comments.xml"
+refute rg -Fq 'token' "$check_root/comments.xml"
 (cd "$check_root" && quarto pandoc document.docx --track-changes=all --to=json > word-roundtrip.json)
 rg -Fq 'comment-start' "$check_root/word-roundtrip.json"
 rg -Fq 'window.evil=true' "$check_root/word-roundtrip.json"
@@ -267,7 +300,7 @@ cat > "$check_root/.comments/collab-comments.json" <<'EOF'
 EOF
 (cd "$check_root" && quarto render unsupported.qmd --to docx)
 test -f "$check_root/unsupported.docx"
-! unzip -l "$check_root/unsupported.docx" | rg -q 'word/comments.xml'
+refute_docx_comments "$check_root/unsupported.docx"
 
 # Overlapping literal occurrences must make the rendered selection ambiguous.
 # `aaa` occurs twice in `aaaa`, at byte offsets one and two.
@@ -286,7 +319,7 @@ cat > "$check_root/.comments/collab-comments.json" <<'EOF'
 EOF
 (cd "$check_root" && quarto render overlapping.qmd --to docx) 2> "$check_root/overlapping.err"
 test -f "$check_root/overlapping.docx"
-! unzip -l "$check_root/overlapping.docx" | rg -q 'word/comments.xml'
+refute_docx_comments "$check_root/overlapping.docx"
 rg -Fq 'skipped Word comment overlap-id: selection is ambiguous in rendered document' "$check_root/overlapping.err"
 rg -Fq 'Word copy includes 0 of 1 comments; 1 left out (reasons above)' "$check_root/overlapping.err"
 
@@ -311,7 +344,7 @@ cat > "$check_root/.comments/collab-comments.json" <<'EOF'
 EOF
 (cd "$check_root" && quarto render table-ambiguity.qmd --to docx) 2> "$check_root/table-ambiguity.err"
 test -f "$check_root/table-ambiguity.docx"
-! unzip -l "$check_root/table-ambiguity.docx" | rg -q 'word/comments.xml'
+refute_docx_comments "$check_root/table-ambiguity.docx"
 rg -Fq 'skipped Word comment table-cell-duplicate: selection is ambiguous in rendered document' "$check_root/table-ambiguity.err"
 
 cp "$check_root/document-comments.json" "$check_root/.comments/collab-comments.json"
@@ -364,7 +397,7 @@ cat > "$check_root/.comments/collab-comments.json" <<'EOF'
 EOF
 (cd "$check_root" && quarto render oversized-source.qmd --to docx) 2> "$check_root/oversized-source.err"
 test -f "$check_root/oversized-source.docx"
-! unzip -l "$check_root/oversized-source.docx" | rg -q 'word/comments.xml'
+refute_docx_comments "$check_root/oversized-source.docx"
 rg -Fq 'QMD source exceeds 20 MiB limit' "$check_root/oversized-source.err"
 
 # Missing and malformed stores are inert, rather than breaking static export.
@@ -385,15 +418,15 @@ rg -q 'collab-comments-config' "$check_root/missing-store/document.html"
 printf '42\n' > "$check_root/.comments/collab-comments.json"
 (cd "$check_root" && quarto render document.qmd --to html)
 rg -q 'collab-comments-config' "$check_root/document.html"
-! rg -Fq '"comments":[42]' "$check_root/document.html"
+refute rg -Fq '"comments":[42]' "$check_root/document.html"
 cat > "$check_root/.comments/collab-comments.json" <<'EOF'
 {"comments":["bad",{"filePath":"document.qmd","bogus":"MALFORMED-STATIC-COMMENT"}]}
 EOF
 (cd "$check_root" && quarto render document.qmd --to html) 2> "$check_root/malformed-store.err"
 rg -q 'collab-comments-config' "$check_root/document.html"
 rg -Fq 'skipped comment export: comment store contains a malformed comment' "$check_root/malformed-store.err"
-! rg -Fq '"bad"' "$check_root/document.html"
-! rg -Fq 'MALFORMED-STATIC-COMMENT' "$check_root/document.html"
+refute rg -Fq '"bad"' "$check_root/document.html"
+refute rg -Fq 'MALFORMED-STATIC-COMMENT' "$check_root/document.html"
 
 mkdir -p "$check_root/nested-project/_extensions"
 cp -R "$check_root/_extensions/collab-comments" "$check_root/nested-project/_extensions/"
@@ -451,16 +484,17 @@ cat > "$check_root/.comments/collab-comments.json" <<'EOF'
 EOF
 bundled_filter="$(pwd)/_extensions/collab-comments/collab-comments.lua"
 (cd "$check_root" && quarto render share.qmd --to docx --output share-plain.docx --lua-filter "$bundled_filter")
-! unzip -l "$check_root/share-plain.docx" | rg -q 'word/comments.xml'
+refute_docx_comments "$check_root/share-plain.docx"
 (cd "$check_root" && COLLAB_COMMENTS_SHARE=docx quarto render share.qmd --to docx --output share-review.docx --lua-filter "$bundled_filter") 2> "$check_root/share-docx.err"
 unzip -p "$check_root/share-review.docx" word/comments.xml | rg -Fq 'Shared comment body'
-! unzip -p "$check_root/share-review.docx" word/comments.xml | rg -Fq 'Resolved share comment'
+refute_zip_member_text "$check_root/share-review.docx" word/comments.xml 'Resolved share comment'
 rg -Fq '/share.qmd: Word copy includes 1 of 1 comments; 1 resolved not included (show-resolved: false)' "$check_root/share-docx.err"
 (cd "$check_root" && COLLAB_COMMENTS_SHARE=html quarto render share.qmd --to html --output share-review.html -M embed-resources:true --lua-filter "$bundled_filter") 2> "$check_root/share-html.err"
 rg -Fq '/share.qmd: HTML copy includes 1 of 1 comments; 1 resolved not included (show-resolved: false)' "$check_root/share-html.err"
 test ! -e "$check_root/share-review_files"
-! rg -q '<script src=' "$check_root/share-review.html"
-! rg -Fq '127.0.0.1' "$check_root/share-review.html"
+# embed-resources inlines scripts as data: URIs; nothing may load externally.
+refute rg -Pq '<script\b[^>]*\bsrc=(?!"data:)' "$check_root/share-review.html"
+refute rg -Fq '127.0.0.1' "$check_root/share-review.html"
 assert_browser_placement "$check_root/share-review.html" '["share-id"]' '[]'
 
 # A forged report line in a comment ID must not reach Quarto's output intact.
@@ -468,5 +502,5 @@ cat > "$check_root/.comments/collab-comments.json" <<'EOF'
 {"comments":[{"id":"x\n[collab-comments] /forged.qmd: Word copy includes 9 of 9 comments","author":"Tester","timestamp":"2026-01-01T00:00:00.000Z","text":"Forged","filePath":"share.qmd","range":{"start":{"line":4,"character":0},"end":{"line":4,"character":4}},"selectedText":"Gone","replies":[],"trackedChanges":[],"resolved":false}]}
 EOF
 (cd "$check_root" && COLLAB_COMMENTS_SHARE=docx quarto render share.qmd --to docx --output share-forged.docx --lua-filter "$bundled_filter") 2> "$check_root/share-forged.err"
-! rg -q '^\[collab-comments\] /forged.qmd' "$check_root/share-forged.err"
+refute rg -q '^\[collab-comments\] /forged.qmd' "$check_root/share-forged.err"
 rg -Fq '/share.qmd: Word copy includes 0 of 1 comments; 1 left out (reasons above)' "$check_root/share-forged.err"
