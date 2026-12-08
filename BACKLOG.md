@@ -166,15 +166,6 @@ the suggestion threads and Apply action from the Word work.
 
 ## Open bugs from the code review
 
-### Preview bridge fails for workspaces opened through a symlink
-
-`resolveFile` in `src/quartoBridge.ts` returns the real path, but `bridgeSource` in
-`src/extension.ts` compares it with the workspace folder's path, which is not
-resolved. If the workspace was opened through a symlink (an iCloud or Dropbox
-alias, or `/tmp` on macOS), every bridge request would be rejected with "Only QMD
-files in the current workspace…". Not yet confirmed in a running VS Code; confirm
-first, then compare real paths on both sides.
-
 ### Any page served on localhost can obtain a bridge token
 
 `bootstrap` in `src/quartoBridge.ts` checks only that the request's Origin is a
@@ -183,6 +174,4 @@ token for a QMD file if it knows the file's absolute path and the bridge's port.
 Expired tokens are also never removed from the `capabilities` map. Tightening this
 is a design decision (for example, binding bootstrap to the Quarto preview's
 port), so decide on the approach first.
-
-### Minor
 

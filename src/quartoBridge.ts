@@ -284,6 +284,12 @@ export class QuartoPreviewBridge {
     return !!origin && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin);
   }
 
+  /**
+   * Checks containment on real paths, then returns the file under the
+   * workspace path as given. VS Code keeps a workspace opened through a
+   * symlink at its unresolved path, so callbacks must see the same form to
+   * match its document URIs (including the dirty-document check).
+   */
   private resolveFile(filePath: string): string | undefined {
     if (!filePath) {
       return undefined;
@@ -292,9 +298,12 @@ export class QuartoPreviewBridge {
       const candidate = fs.realpathSync.native(filePath);
       const root = fs.realpathSync.native(this.workspacePath);
       const stats = fs.statSync(candidate);
-      return stats.isFile()
-        && path.extname(candidate).toLowerCase() === '.qmd'
-        && candidate.startsWith(`${root}${path.sep}`) ? candidate : undefined;
+      if (!stats.isFile()
+        || path.extname(candidate).toLowerCase() !== '.qmd'
+        || !candidate.startsWith(`${root}${path.sep}`)) {
+        return undefined;
+      }
+      return path.join(path.resolve(this.workspacePath), path.relative(root, candidate));
     } catch {
       return undefined;
     }

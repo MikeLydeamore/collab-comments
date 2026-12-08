@@ -170,3 +170,30 @@ test('reports a failing descriptor refresh once and again on recovery', { skip: 
     if (previousRuntime === undefined) {delete process.env.XDG_RUNTIME_DIR;} else {process.env.XDG_RUNTIME_DIR = previousRuntime;}
   }
 });
+
+test('passes callbacks the workspace path form when the workspace is opened through a symlink', async () => {
+  const real = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'collab-comments-real-')));
+  const holder = fs.mkdtempSync(path.join(os.tmpdir(), 'collab-comments-link-'));
+  temporaryDirectories.push(real, holder);
+  const linkedRoot = path.join(holder, 'workspace');
+  fs.symlinkSync(real, linkedRoot, 'dir');
+  fs.mkdirSync(path.join(real, 'sub'));
+  fs.writeFileSync(path.join(real, 'sub', 'document.qmd'), 'A QMD document.\n');
+  const seen: string[] = [];
+  const bridge = new QuartoPreviewBridge(linkedRoot, {
+    state: async filePath => {
+      seen.push(filePath);
+      return { sourceText: '', sourceHash: 'a'.repeat(64), author: 'Tester', comments: [], etag: 'state-1' };
+    },
+    action: async () => ({ status: 'ok' })
+  });
+  bridges.push(bridge);
+  await bridge.start();
+  const descriptor = JSON.parse(fs.readFileSync(bridge.descriptorPathForTesting()!, 'utf8')) as { endpoint: string; token: string };
+  const expected = path.join(linkedRoot, 'sub', 'document.qmd');
+  for (const requested of [expected, path.join(real, 'sub', 'document.qmd')]) {
+    const response = await request(descriptor.endpoint, `/v1/state?filePath=${encodeURIComponent(requested)}`, { token: descriptor.token });
+    assert.equal(response.status, 200);
+  }
+  assert.deepEqual(seen, [expected, expected]);
+});
