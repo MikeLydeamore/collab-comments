@@ -7,25 +7,6 @@ an item is done, delete it (the commit history records what changed).
 Most reviewers are expected to use Word, so the Word round trip is the main
 sharing path; the HTML copy is secondary.
 
-## Documentation
-
-### Fix the stale Usage section in the README
-
-**Problem.** The "Usage" section of `README.md` describes an older interface built
-on VS Code's native comment threads: a `+` icon in the gutter, `Ctrl+Enter` to
-post, and resolved threads renamed "RESOLVED - name". The extension no longer uses
-native comment threads (there is no `createCommentController`); comments are added
-from the editor context menu and discussed in the **Discussion** webview panel.
-Anyone following the README gets lost at the first step.
-
-**Approach.** Rewrite Usage (adding, replying, resolving, deleting, viewing) against
-the current UI: the context-menu command, the Discussion panel in
-`media/review.js`, and the Review Comments tree in `src/extension.ts`. Check that
-the Features list and Commands table match `package.json` too (for example, "Review
-Panel: Use VS Code's native Comments panel" is also out of date).
-
-**Verify.** Follow the rewritten steps in the Extension Development Host.
-
 ## Sharing with Word reviewers
 
 ### Check whether reviewers' tracked changes break comment import

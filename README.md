@@ -30,57 +30,64 @@ Higher-quality MP4 versions are in [docs/demo](docs/demo). To re-record them, ru
 - **Delete with Confirmation**: Delete entire threads or individual replies with safety confirmations
 - **Git-friendly Storage**: Comments are saved in `.comments/collab-comments.json` only while comments exist
 - **External Edit Support**: Valid changes made directly to the JSON file are reloaded instead of overwritten
-- **Review Panel**: Use VS Code's native Comments panel for a document-review-style overview
+- **Discussion Panel**: Read and reply to a file's threads side by side with the editor, following your cursor and scroll position
+- **Word Round-trip (beta)**: Export comments to DOCX and import reviewers' Word comments back
 - **Configurable Author**: Set your default name in settings to avoid repeated prompts
 - **Any File Type**: Works on any file - not just QMD or Markdown
 - **Quarto Live Preview**: Add and manage QMD comments from local HTML preview margins without editing source text
 
 ## Usage
 
+Comments live in the **Collab Comments** view in the activity bar, which has two
+parts: the **Review Comments** list of every thread in the workspace, and the
+**Discussion** panel showing the threads of the file you are editing. Commented
+text is highlighted in the editor (resolved threads in grey when shown).
+
 ### Adding a Comment
 
-**Method 1: Context Menu**
-1. Place cursor on a line (or select text)
-2. Right-click and choose "Add Comment"
-3. Enter your comment text
-4. Your name is automatically added (from settings or system username)
-
-**Method 2: Plus Icon**
-1. Click the `+` icon in the editor gutter
-2. Type your comment and press `Ctrl+Enter`
+1. Select the text you want to comment on, or just place the cursor on a line to
+   comment on the whole line
+2. Right-click and choose **Collab Comments: Add Comment** (also in the Command
+   Palette)
+3. Type your comment and press `Enter`
+4. Your name is added from the `commentTracker.defaultAuthor` setting; if it is
+   empty you are asked for it
 
 ### Replying to Comments
 
-1. Click inside the comment thread
-2. Type your reply in the text box
-3. Press `Ctrl+Enter` to submit
-4. The reply appears in the same review thread
+In the **Discussion** panel, type in the **Reply…** box under a thread and press
+`Enter` or click **Reply**. Edits to the commented text are recorded in the thread
+as old/new changes; click **Merge changes** to collapse several in a row into one.
 
 ### Resolving Comments
 
-1. Click the checkmark button in the comment thread title bar
-2. The author name changes to "RESOLVED - [Author Name]"
-3. Resolved threads show a cross button labelled "Unresolve"
+Click **Resolve** on a thread in the Discussion panel, or right-click it in the
+Review Comments list and choose **Resolve Comment**. Resolved threads are hidden
+until you tick **Show resolved** in the Discussion panel or click the eye button in
+the Review Comments title bar. Click **Reopen** (or **Unresolve Comment** in the
+list) to open a thread again.
 
 ### Deleting Comments
 
-**Delete Entire Thread:**
-- Click the trash icon in the comment thread title bar
-- Confirm deletion in the modal dialog
+- **A thread:** click **Delete thread** in the Discussion panel, or run
+  **Collab Comments: Delete Comment** and pick it from the list
+- **A reply:** click **Delete** under the reply in the Discussion panel, or run
+  **Delete Reply** and pick it from the list
+- **Everything:** run **Collab Comments: Delete All Comments**
 
-**Delete Individual Reply:**
-1. Open Command Palette (`Ctrl+Shift+P`)
-2. Type "Delete Reply"
-3. Select the reply to delete
-4. Confirm deletion
+Every deletion asks for confirmation first.
 
-### Viewing All Comments
+### Viewing and Navigating Comments
 
-Run `Collab Comments: Open Review Panel` to use VS Code's native Comments panel,
-or open the Collab Comments activity-bar view. Select a comment to jump to its
-current location. Use the eye button in the Review Comments view title to show
-resolved comments; use the crossed-out eye to hide them again. Right-click a
-comment in this view to resolve or unresolve it.
+- Click a thread in the Discussion panel or the Review Comments list to jump to
+  its text in the editor (**Go to source** does the same)
+- Moving the cursor into commented text highlights its thread in the Discussion
+  panel, and the panel scrolls to follow the editor (turn this off with
+  `commentTracker.scrollSyncPanel`)
+- **Collab Comments: View Comments in Current File** lists the file's threads in a
+  quick pick
+- **Collab Comments: Export Comments to Markdown** opens every thread, with the
+  text it refers to, as a Markdown document
 
 ## Configuration
 
@@ -93,22 +100,28 @@ Set your default author name to avoid being prompted every time:
 Or edit `settings.json`:
 ```json
 {
-  "commentTracker.defaultAuthor": "Your Name"
+  "commentTracker.defaultAuthor": "Your Name",
+  "commentTracker.scrollSyncPanel": true
 }
 ```
+
+`commentTracker.scrollSyncPanel` (on by default) makes the Discussion panel scroll
+to follow the visible part of the document.
 
 ## Commands
 
 | Command | Description |
 |---------|-------------|
-| `Collab Comments: Add Comment` | Add a new comment at cursor position |
-| `Collab Comments: View Comments in Current File` | List comments in the active file |
+| `Collab Comments: Add Comment` | Comment on the selection, or the current line (also in the editor context menu) |
+| `Collab Comments: View Comments in Current File` | List the active file's comments and jump to one |
 | `Collab Comments: Delete Comment` | Delete a comment thread from a list |
-| `Delete Reply` | Delete an individual reply from a thread |
-| `Collab Comments: Open Review Panel` | Open VS Code's native Comments review panel |
-| `Show Resolved Comments` | Include resolved threads in the Review Comments view |
-| `Hide Resolved Comments` | Return the Review Comments view to unresolved threads only |
-| `Merge Tracked Changes` | Keep the oldest deletion and newest addition within each reply interval |
+| `Delete Reply` | Delete an individual reply from a list |
+| `Collab Comments: Delete All Comments` | Delete every comment in the workspace |
+| `Collab Comments: Open Review Panel` | Show the Discussion panel |
+| `Collab Comments: Export Comments to Markdown` | Open all comments as a Markdown document |
+| `Collab Comments: Import Comments from Word…` | Import reviewers' comments from a DOCX (see below) |
+| `Show Resolved Comments` / `Hide Resolved Comments` | Include or hide resolved threads in the Review Comments view |
+| `Resolve Comment` / `Unresolve Comment` | Resolve or reopen a thread from the Review Comments view |
 
 ## Storage
 
