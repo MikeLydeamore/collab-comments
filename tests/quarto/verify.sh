@@ -129,6 +129,11 @@ const [comment, suggestion] = result.feedback.items;
 assert.equal(comment.selection.text, commentText);
 assert.equal(comment.text, 'Please cite a source <b>here</b>.');
 assert.equal(suggestion.selection.text, suggestionText);
+// Context is document text only, never the embedded configuration script.
+for (const item of [comment, suggestion]) {
+  assert.ok(!/collab-comments|[{}]/.test(item.selection.before + item.selection.after), JSON.stringify(item.selection));
+}
+assert.equal(comment.selection.before.replace(/\s+/g, ' ').trim(), 'Share fixture This sentence is');
 NODE
 }
 
