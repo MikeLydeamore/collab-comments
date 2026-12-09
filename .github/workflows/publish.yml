@@ -1,7 +1,8 @@
 name: Publish
 
 # Pushing a version tag such as v1.2.0 publishes that release to the
-# VS Code Marketplace (Trusted Publishing, no stored token) and Open VSX.
+# VS Code Marketplace and Open VSX, both through Trusted Publishing (OIDC),
+# so no publishing token is stored in the repository.
 on:
   push:
     tags:
@@ -40,6 +41,4 @@ jobs:
         run: npx --yes @vscode/vsce@4 publish --oidc --packagePath extension.vsix
 
       - name: Publish to Open VSX
-        run: npx --yes ovsx@0 publish extension.vsix --skip-duplicate
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: npx --yes ovsx@1 publish extension.vsix --trusted-publishing --skip-duplicate
