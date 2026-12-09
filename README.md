@@ -23,6 +23,10 @@ review, and bring the reviewers' comments and suggested edits back in.
 
 ![Importing comments and a suggested edit from a reviewed Word document](docs/demo/03-word-import.gif)
 
+**Share a web copy for review, then import the feedback**
+
+![Sharing a web review copy, a reviewer's feedback in the browser, and importing it into VS Code](docs/demo/04-share-for-review.gif)
+
 Higher-quality MP4 versions are in [docs/demo](docs/demo).
 
 ## Features

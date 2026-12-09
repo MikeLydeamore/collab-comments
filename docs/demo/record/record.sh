@@ -1,6 +1,6 @@
 #!/bin/bash
 # Re-record the demo clips in docs/demo.
-# Usage: docs/demo/record/record.sh [1] [2] [3]   (default: all three)
+# Usage: docs/demo/record/record.sh [1] [2] [3] [4]   (default: all four)
 # Needs: VS Code in /Applications, Quarto 1.4+, ffmpeg, python3, and Playwright
 # (local or `npm install -g playwright` plus `npx playwright install chromium`).
 set -euo pipefail
@@ -10,7 +10,7 @@ out="$here/.."
 work="${DEMO_WORK:-${TMPDIR:-/tmp}/collab-comments-demo}"
 work="${work%/}"
 export DEMO_WORK="$work"
-clips="${*:-1 2 3}"
+clips="${*:-1 2 3 4}"
 
 (cd "$repo" && npm run compile >/dev/null)
 
@@ -34,6 +34,20 @@ for clip in $clips; do
       node "$here/seed.js" base
       node "$here/clip3_word.js"
       "$here/encode.sh" "$work/frames/clip3" "$out/03-word-import" 1100
+      ;;
+    4)
+      node "$here/seed.js" base
+      node "$here/clip4_share.js"
+      # Join the VS Code, browser and VS Code segments into one frame sequence.
+      joined="$work/frames/clip4"
+      rm -rf "$joined"; mkdir -p "$joined"
+      n=0
+      for seg in clip4_share clip4_browser clip4_import; do
+        for f in "$work/frames/$seg"/f*.jpg; do
+          cp "$f" "$joined/$(printf 'f%05d.jpg' "$n")"; n=$((n + 1))
+        done
+      done
+      "$here/encode.sh" "$joined" "$out/04-share-for-review" 1100
       ;;
     *) echo "Unknown clip: $clip" >&2; exit 2 ;;
   esac
