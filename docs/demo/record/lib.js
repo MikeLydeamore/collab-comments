@@ -143,7 +143,19 @@ class Driver {
     await sleep(opts.after ?? 450);
   }
   async clickBox(box, opts = {}) { return this.click(box.x + box.width * (opts.fx ?? .5), box.y + box.height * (opts.fy ?? .5), opts); }
-  async clickLoc(loc, opts = {}) { await loc.waitFor({ state: 'visible', timeout: 15000 }); return this.clickBox(await loc.boundingBox(), opts); }
+  async clickLoc(loc, opts = {}) {
+    await loc.waitFor({ state: 'visible', timeout: 15000 });
+    const box = await loc.boundingBox();
+    const view = this.page.viewportSize() || await this.page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    if (box.y < 0 || box.y + box.height > view.height || box.x < 0 || box.x + box.width > view.width) {
+      throw new Error(`clickLoc target is off-screen: ${JSON.stringify(box)}`);
+    }
+    return this.clickBox(box, opts);
+  }
+  async scrollTo(loc, ms = 900) {
+    await loc.evaluate(el => el.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    await sleep(ms);
+  }
   async hoverLoc(loc, opts = {}) { await loc.waitFor({ state: 'visible', timeout: 15000 }); const b = await loc.boundingBox(); await this.move(b.x + b.width * (opts.fx ?? .5), b.y + b.height * (opts.fy ?? .5), opts.ms ?? 650); }
   async drag(x1, y1, x2, y2, ms = 900) {
     await this.move(x1, y1, 600);
