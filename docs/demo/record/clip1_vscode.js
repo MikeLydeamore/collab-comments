@@ -51,9 +51,9 @@ const card = (page, text) => webview(page).locator('.collab-comments-card', { ha
 
   // 4. Resolve
   await d.caption('Resolve threads when they are done');
-  await d.clickLoc(priya.locator('button', { hasText: 'Resolve' }), { after: 1400 });
-  await d.clickLoc(webview(page).locator('label', { hasText: 'Show resolved' }), { after: 1600 });
-  await d.clickLoc(webview(page).locator('label', { hasText: 'Show resolved' }), { after: 900 });
+  const resolve = priya.locator('button', { hasText: 'Resolve' });
+  await d.scrollTo(resolve);
+  await d.clickLoc(resolve, { after: 2000 });
 
   // 5. Review tree navigation
   await d.caption('Jump to any comment from the Review Comments list');
