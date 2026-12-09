@@ -19,9 +19,9 @@ review, and bring the reviewers' comments and suggested edits back in.
 
 ![Commenting in a Quarto HTML preview while VS Code updates alongside](docs/demo/02-live-preview.gif)
 
-**Bring reviewer comments back from Word**
+**Bring reviewer comments and tracked changes back from Word**
 
-![Importing comments from a reviewed Word document](docs/demo/03-word-import.gif)
+![Importing comments and a suggested edit from a reviewed Word document](docs/demo/03-word-import.gif)
 
 Higher-quality MP4 versions are in [docs/demo](docs/demo).
 

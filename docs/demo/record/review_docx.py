@@ -1,4 +1,5 @@
-# Simulate a Word reviewer: add new comments and append to an exported one.
+# Simulate a Word reviewer: add new comments, a tracked change, and (optionally)
+# append to an exported one.
 import sys, zipfile, re, html
 src, dst = sys.argv[1], sys.argv[2]
 z = zipfile.ZipFile(src)
@@ -27,6 +28,24 @@ doc, com = add_comment(doc, com, 'Fourier terms with an annual period',
     'Consider a semi-annual harmonic too: the winter peak looks sharper than a single sine wave allows.', 7001)
 doc, com = add_comment(doc, com, '18% relative to the same period last year',
     'Is this adjusted for population growth? If not, please say so in the text.', 7002)
+def add_change(doc, deleted, inserted, cid):
+    """Replace `deleted` with `inserted` as a Word tracked change."""
+    m = None
+    for run in re.finditer(r'<w:r><w:t xml:space="preserve">([^<]*)</w:t></w:r>', doc):
+        if deleted in html.unescape(run.group(1)):
+            m = run; break
+    assert m, deleted
+    full = html.unescape(m.group(1)); i = full.index(deleted)
+    esc = lambda s: html.escape(s, quote=False)
+    r = lambda s: f'<w:r><w:t xml:space="preserve">{esc(s)}</w:t></w:r>' if s else ''
+    new = (r(full[:i])
+           + f'<w:del w:id="{cid}" w:author="{AUTHOR}" w:date="{DATE}"><w:r><w:delText xml:space="preserve">{esc(deleted)}</w:delText></w:r></w:del>'
+           + f'<w:ins w:id="{cid + 1}" w:author="{AUTHOR}" w:date="{DATE}"><w:r><w:t xml:space="preserve">{esc(inserted)}</w:t></w:r></w:ins>'
+           + r(full[i+len(deleted):]))
+    return doc[:m.start()] + new + doc[m.end():]
+
+# A tracked change, which comes back as a suggested edit.
+doc = add_change(doc, 'very little headroom', 'limited headroom', 7101)
 # Reviewer edits an exported thread's body in Word (appends a note).
 old = 'Agree — the metro sites at least.</w:t></w:r>'
 assert old in com

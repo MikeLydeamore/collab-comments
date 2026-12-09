@@ -43,9 +43,9 @@ const webview = page => page.frameLocator('iframe.webview').frameLocator('iframe
   await shot(3);
   await d.type('report - JL review.docx', 45); await sleep(800);
   await shot(4);
+  await d.caption('Choose exactly which comments and edits to import');
   await page.keyboard.press('Enter'); await sleep(2500);
   await shot(5);
-  await d.caption('Choose exactly which comments to import');
   await sleep(2800);
   await page.keyboard.press('Enter'); await sleep(1200);
   await shot(6);
@@ -57,6 +57,14 @@ const webview = page => page.frameLocator('iframe.webview').frameLocator('iframe
   await page.mouse.move(450, 700); await page.mouse.wheel(0, -2000); await sleep(1200);
   await d.clickLoc(webview(page).locator('.collab-comments-card', { hasText: 'semi-annual' }).locator('.collab-comments-body'), { after: 2200 });
   await d.clickLoc(webview(page).locator('.collab-comments-card', { hasText: 'population growth' }).locator('.collab-comments-body'), { after: 2400 });
+  await shot(8);
+  await d.caption('Tracked changes come back as suggested edits. Apply one to edit the source');
+  const suggestion = webview(page).locator('.collab-comments-card', { hasText: 'Suggested edit' });
+  await d.scrollTo(suggestion);
+  await d.hoverLoc(suggestion.locator('.collab-comments-suggestion-label'), { ms: 700 });
+  await sleep(2200);
+  await d.clickLoc(suggestion.locator('button', { hasText: /^Apply$/ }), { after: 2800 });
+  await shot(9);
   await d.caption('');
   await sleep(1000);
   await rec.stop();
