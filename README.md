@@ -40,9 +40,15 @@ Higher-quality MP4 versions are in [docs/demo](docs/demo).
 
 ## Installation
 
-The extension needs VS Code 1.85 or later. It is not yet on the Marketplace: install
-a packaged `.vsix` from the Extensions view (**…** menu → **Install from VSIX…**) or
-with `code --install-extension collab-comments-<version>.vsix`.
+Install **Collab Comments** from the
+[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=MichaelLydeamore.collab-comments):
+search for it in the Extensions view, or run
+
+```bash
+code --install-extension MichaelLydeamore.collab-comments
+```
+
+It needs VS Code 1.85 or later.
 
 The Quarto features also need [Quarto](https://quarto.org) 1.4 or later on your
 `PATH`. To comment from a live preview, add the Quarto filter to your project:
