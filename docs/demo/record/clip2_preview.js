@@ -21,8 +21,7 @@ const webview = page => page.frameLocator('iframe.webview').frameLocator('iframe
   const t = await pageTextBox(bpage, 'very little headroom for surge capacity');
   await b.drag(t.x1, t.y1, t.x2, t.y2, 1000);
   await sleep(300);
-  await b.click(undefined, undefined, { button: 'right', after: 700 });
-  await b.clickLoc(bpage.locator('.collab-comments-menu'), { after: 700 });
+  await b.clickLoc(bpage.locator('.collab-comments-selection-tools button', { hasText: /^Comment$/ }), { after: 700 });
   await b.clickLoc(bpage.locator('dialog.collab-comments-modal textarea'), { after: 200 });
   await b.type('Worth quantifying: how many beds is "very little" headroom?', 35);
   await sleep(300);
@@ -44,11 +43,14 @@ const webview = page => page.frameLocator('iframe.webview').frameLocator('iframe
   await b.place(900, 600);
   await b.caption('Resolve from either side');
   const sam = bpage.locator('.collab-comments-card', { hasText: 'health services' });
-  await b.clickLoc(sam.locator('button', { hasText: /^Resolve$/ }), { after: 2600 });
+  const samResolve = sam.locator('button', { hasText: /^Resolve$/ });
+  await b.scrollTo(samResolve);
+  await b.clickLoc(samResolve, { after: 2600 });
 
   // 4. Go to source
   await b.caption('Jump from the preview to the source line');
   const priya = bpage.locator('.collab-comments-card', { hasText: 'overdispersion' });
+  await b.scrollTo(priya);
   await b.clickLoc(priya.locator('button', { hasText: 'Go to source' }), { after: 2800 });
   await b.caption('');
   await sleep(1200);
