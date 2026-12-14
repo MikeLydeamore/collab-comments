@@ -38,7 +38,8 @@ Higher-quality MP4 versions are in [docs/demo](docs/demo).
 - **Discussion panel**: a Word-style margin beside the editor, each card level with
   its text and scrolling with the document
 - **Git-friendly storage**: one JSON file, present only while comments exist
-- **Quarto live preview**: add and answer comments in the rendered HTML preview
+- **Quarto live preview**: add and answer comments, and suggest edits, in the
+  rendered HTML preview
 - **Share for review**: send a Word document or a self-contained web page, then
   import the comments, replies and suggested edits that come back
 
@@ -127,6 +128,13 @@ QMD file. In the HTML preview, select text and click **Comment** in the small
 toolbar that appears under it. The comment appears in VS Code straight away, and
 threads added in VS Code appear in the preview. From the preview you can also reply,
 resolve, delete, merge changes and jump to the source.
+
+To propose new wording, select text and click **Suggest a change** instead, then
+type the replacement (leave it empty to suggest deleting the text) and, if you
+like, why. It becomes a **Suggested edit** thread, which you **Apply** in VS Code
+as you would an imported one. A suggestion is refused if the selected text has
+Markdown formatting, citations or code in the QMD, since Apply would replace text
+you could not see; comment on it instead.
 
 A few things to know:
 

@@ -48,6 +48,15 @@ function fakeBridge(comments) {
           selectedText: action.selection.text, contextBefore: action.selection.before, contextAfter: action.selection.after,
           replies: [], trackedChanges: [], resolved: false,
         });
+      } else if (action.type === 'suggest') {
+        const previousText = action.selection.text.replace(/\s+/g, ' ').trim();
+        const newText = action.newText.replace(/\s+/g, ' ').trim();
+        const summary = `Suggested change: “${previousText}” → “${newText}”`;
+        bridge.state.comments.push({
+          id: `added-${version}`, author: action.author, timestamp: now, text: action.text ? `${summary}\n\n${action.text}` : summary,
+          selectedText: action.selection.text, contextBefore: action.selection.before, contextAfter: action.selection.after,
+          replies: [], trackedChanges: [], resolved: false, suggestion: { previousText, newText },
+        });
       } else if (action.type === 'delete-thread') {
         bridge.state.comments = bridge.state.comments.filter(comment => comment.id !== action.threadId);
       }
@@ -177,8 +186,8 @@ const checks = {
     const { page, bridge, errors, dialogs } = await open(browser, comments);
     await select(page, 'second paragraph');
     const tools = page.locator('.collab-comments-selection-tools button');
-    assert.deepEqual(await tools.allTextContents(), ['Comment']);
-    await tools.click();
+    assert.deepEqual(await tools.allTextContents(), ['Comment', 'Suggest a change']);
+    await tools.first().click();
     assert.equal(await page.textContent('dialog blockquote'), 'second paragraph');
     // A refused comment keeps the dialog, its text, and says why inside it.
     bridge.reject = true;
@@ -196,6 +205,29 @@ const checks = {
     assert.equal(added.text, 'Needs a citation.');
     assert.equal(added.author, 'Dana Dev');
     await page.waitForSelector(`[data-comment-id="${bridge.state.comments.at(-1).id}"]`);
+
+    // A suggested edit starts from the selected text; an unchanged one is not sent.
+    await select(page, 'second paragraph');
+    await page.click('.collab-comments-selection-tools button:text-is("Suggest a change")');
+    const replacement = page.locator('dialog textarea[aria-label="Replacement text"]');
+    assert.equal(await replacement.inputValue(), 'second paragraph');
+    const sentBefore = bridge.actions.length;
+    await page.click('dialog .collab-comments-modal-footer button:text-is("Suggest")');
+    await page.waitForSelector('dialog .collab-comments-modal-error');
+    assert.equal(bridge.actions.length, sentBefore);
+    await replacement.fill('next paragraph');
+    await page.fill('dialog textarea:not([aria-label])', 'Clearer.');
+    await page.click('dialog .collab-comments-modal-footer button:text-is("Suggest")');
+    await page.waitForSelector('dialog', { state: 'detached' });
+    const suggested = bridge.actions.at(-1);
+    assert.equal(suggested.type, 'suggest');
+    assert.equal(suggested.selection.text, 'second paragraph');
+    assert.equal(suggested.newText, 'next paragraph');
+    assert.equal(suggested.text, 'Clearer.');
+    const suggestionCard = page.locator(`[data-comment-id="${bridge.state.comments.at(-1).id}"]`);
+    await suggestionCard.waitFor();
+    assert.equal(await suggestionCard.locator('.collab-comments-change').textContent(), '− second paragraph\n+ next paragraph');
+    assert.equal(await suggestionCard.locator('.collab-comments-body').textContent(), 'Clearer.');
 
     // A selection that is not in the saved QMD is explained, not offered.
     bridge.state.sourceText = 'Saved text that differs from the page.';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CommentData } from './model';
-import { decideApplySuggestion } from './suggestions';
+import { decideApplySuggestion, prepareNewSuggestion } from './suggestions';
 
 function suggestionThread(overrides: Partial<CommentData> = {}): CommentData {
   return {
@@ -32,4 +32,19 @@ test('refuses when the anchored text changed', () => {
 test('refuses resolved threads and threads without a suggestion', () => {
   assert.equal(decideApplySuggestion(suggestionThread({ resolved: true }), 'A big dog').ok, false);
   assert.equal(decideApplySuggestion(suggestionThread({ suggestion: undefined }), 'A big dog').ok, false);
+});
+
+test('prepares a preview suggestion with its summary and reason', () => {
+  assert.deepEqual(prepareNewSuggestion('A big dog', 'A big\ndog', 'A  small dog ', ' Too big. '), {
+    ok: true, previousText: 'A big dog', newText: 'A small dog',
+    text: 'Suggested change: “A big dog” → “A small dog”\n\nToo big.'
+  });
+  const deletion = prepareNewSuggestion('A big dog', 'A big dog', '  ', '');
+  assert.deepEqual(deletion, { ok: true, previousText: 'A big dog', newText: '', text: 'Suggested change: “A big dog” → “”' });
+});
+
+test('refuses preview suggestions that change nothing or hide source markup', () => {
+  assert.match(String(Object(prepareNewSuggestion('A big dog', 'A big dog', 'A big\n dog', '')).reason), /same as/);
+  assert.match(String(Object(prepareNewSuggestion('A big dog', 'A **big** dog', 'A small dog', '')).reason), /Markdown formatting/);
+  assert.equal(prepareNewSuggestion('  ', '  ', 'x', '').ok, false);
 });
