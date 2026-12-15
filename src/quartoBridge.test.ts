@@ -127,6 +127,7 @@ test('dispatches each supported bridge action discriminator', async () => {
   const filePath = encodeURIComponent(file);
   const values: QuartoAction[] = [
     { type: 'add', sourceHash: 'a'.repeat(64), selection: { text: 'QMD', before: 'A ', after: ' document.' }, text: 'Note', author: 'Tester' },
+    { type: 'suggest', sourceHash: 'a'.repeat(64), selection: { text: 'QMD', before: 'A ', after: ' document.' }, newText: '', text: '', author: 'Tester' },
     { type: 'reply', threadId: 'thread', text: 'Reply', author: 'Tester' },
     { type: 'set-resolved', threadId: 'thread', resolved: true },
     { type: 'set-resolved', threadId: 'thread', resolved: false },
@@ -142,6 +143,24 @@ test('dispatches each supported bridge action discriminator', async () => {
     assert.equal(response.status, 200);
   }
   assert.deepEqual(actions.map(action => action.type), values.map(action => action.type));
+});
+
+test('validates suggested edits from the preview', async () => {
+  const { file, bridge, actions } = fixture();
+  await bridge.start();
+  const descriptor = JSON.parse(fs.readFileSync(bridge.descriptorPathForTesting()!, 'utf8')) as { endpoint: string; token: string };
+  const headers: Record<string, string> = {}; headers['Content-Type'] = 'application/json';
+  const post = (value: Record<string, unknown>) => request(descriptor.endpoint, `/v1/actions?filePath=${encodeURIComponent(file)}`, {
+    method: 'POST', token: descriptor.token, headers, body: JSON.stringify(value)
+  });
+  const valid = { type: 'suggest', sourceHash: 'a'.repeat(64), selection: { text: 'QMD', before: 'A ', after: ' doc.', extra: 'x' }, newText: 'Quarto', text: '  Clearer.  ', author: 'Tester' };
+  assert.equal((await post(valid)).status, 200);
+  assert.deepEqual(actions[0], { type: 'suggest', sourceHash: 'a'.repeat(64), selection: { text: 'QMD', before: 'A ', after: ' doc.' }, newText: 'Quarto', text: 'Clearer.', author: 'Tester' });
+  assert.equal((await post({ ...valid, newText: undefined })).status, 400);
+  assert.equal((await post({ ...valid, text: 3 })).status, 400);
+  assert.equal((await post({ ...valid, author: ' ' })).status, 400);
+  assert.equal((await post({ ...valid, newText: 'x'.repeat(40 * 1024) })).status, 400);
+  assert.equal(actions.length, 1);
 });
 
 test('reports a failing descriptor refresh once and again on recovery', { skip: process.platform === 'win32' }, async () => {

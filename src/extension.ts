@@ -23,7 +23,7 @@ import {
   TrackedTextChangeData
 } from './model';
 import { CommentRepository, ReloadResult } from './repository';
-import { decideApplySuggestion } from './suggestions';
+import { decideApplySuggestion, prepareNewSuggestion } from './suggestions';
 import {
   FeedbackCandidate,
   MAX_FEEDBACK_BYTES,
@@ -892,24 +892,35 @@ async function bridgeAction(
     await navigateToComment(findBridgeComment(source.relative, action.threadId));
     return { status: 'navigated' };
   }
-  if (action.type === 'add') {
+  if (action.type === 'add' || action.type === 'suggest') {
     if (!await ensureStoreCurrent()) {
       throw new Error('The comments store is dirty, invalid, or changed externally.');
     }
     const snapshot = structuredClone(commentStore);
     try {
       if (action.sourceHash !== source.hash) {
-        throw new Error('The preview is stale. Refresh it before adding a comment.');
+        throw new Error(`The preview is stale. Refresh it before adding a ${action.type === 'add' ? 'comment' : 'suggestion'}.`);
       }
       const mapped = mapRenderedSelection(source.text, action.selection);
       if (!mapped) {
         throw new Error('That rendered selection cannot be mapped uniquely to QMD source text.');
       }
+      let text = action.text;
+      let suggestion: CommentData['suggestion'];
+      if (action.type === 'suggest') {
+        const decision = prepareNewSuggestion(action.selection.text, mapped.selectedText, action.newText, action.text);
+        if (!decision.ok) {
+          throw new Error(decision.reason);
+        }
+        text = decision.text;
+        suggestion = { previousText: decision.previousText, newText: decision.newText };
+      }
       const comment: CommentData = {
-        id: randomUUID(), author: action.author, timestamp: new Date().toISOString(), text: action.text,
+        id: randomUUID(), author: action.author, timestamp: new Date().toISOString(), text,
         filePath: source.relative, range: mapped.range, selectedText: mapped.selectedText,
         contextBefore: mapped.contextBefore, contextAfter: mapped.contextAfter,
-        documentHash: source.hash, replies: [], trackedChanges: [], resolved: false
+        documentHash: source.hash, replies: [], trackedChanges: [], resolved: false,
+        ...(suggestion ? { suggestion } : {})
       };
       commentStore.comments.push(comment);
       anchorConfidence.set(comment.id, 'exact');

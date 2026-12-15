@@ -23,6 +23,7 @@ export interface QuartoBridgeState {
 
 export type QuartoAction =
   | { type: 'add'; sourceHash: string; selection: { text: string; before: string; after: string }; text: string; author: string }
+  | { type: 'suggest'; sourceHash: string; selection: { text: string; before: string; after: string }; newText: string; text: string; author: string }
   | { type: 'reply'; threadId: string; text: string; author: string }
   | { type: 'set-resolved'; threadId: string; resolved: boolean }
   | { type: 'delete-thread'; threadId: string }
@@ -383,12 +384,22 @@ export class QuartoPreviewBridge {
       if (typeof value !== 'string' || !value.trim() || Buffer.byteLength(value) > MAX_TEXT_BYTES) {throw new Error(`Invalid ${key}.`);}
       return value.trim();
     };
-    if (type === 'add') {
+    // A suggestion's replacement (empty to delete) and reason may be blank.
+    const optionalText = (key: string): string => {
+      const value = action[key];
+      if (typeof value !== 'string' || Buffer.byteLength(value) > MAX_TEXT_BYTES) {throw new Error(`Invalid ${key}.`);}
+      return value;
+    };
+    if (type === 'add' || type === 'suggest') {
       const selection = action.selection as Record<string, unknown> | undefined;
       if (!selection || typeof action.sourceHash !== 'string' || !/^[a-f0-9]{64}$/i.test(action.sourceHash)) {throw new Error('Missing or invalid source hash or selection.');}
       const selected = ['text', 'before', 'after'].map(key => selection[key]);
       if (!selected.every(item => typeof item === 'string') || Buffer.byteLength(selected.join('')) > MAX_TEXT_BYTES) {throw new Error('Invalid selection.');}
-      return { type, sourceHash: action.sourceHash, selection: selection as { text: string; before: string; after: string }, text: text('text'), author: text('author') };
+      const [selectedText, before, after] = selected as string[];
+      const common = { sourceHash: action.sourceHash, selection: { text: selectedText, before, after }, author: text('author') };
+      return type === 'add'
+        ? { type, ...common, text: text('text') }
+        : { type, ...common, newText: optionalText('newText'), text: optionalText('text').trim() };
     }
     if (type === 'reply') {return { type, threadId: id('threadId'), text: text('text'), author: text('author') };}
     if (type === 'set-resolved') {

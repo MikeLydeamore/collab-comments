@@ -388,40 +388,66 @@
       input.setSelectionRange(saved.start, saved.end, saved.direction);
     };
 
-    const modal = selected => {
+    // The dialog for a new comment or suggested edit in live preview. A
+    // suggestion replaces the selected text (empty to delete it); its reason
+    // is optional.
+    const modal = (selected, kind = 'comment') => {
+      const suggesting = kind === 'suggestion';
       const box = document.createElement('dialog');
       box.className = 'collab-comments-modal';
       const author = document.createElement('input');
       author.value = state.author || '';
       author.placeholder = 'Your name';
+      const replacement = document.createElement('textarea');
+      replacement.rows = 3;
+      replacement.value = selected.text.replace(/\s+/g, ' ').trim();
+      replacement.setAttribute('aria-label', 'Replacement text');
       const body = document.createElement('textarea');
-      body.placeholder = 'Add a comment…';
-      body.rows = 4;
+      body.placeholder = suggesting ? 'Why? (optional)' : 'Add a comment…';
+      body.rows = suggesting ? 2 : 4;
       const submit = async () => {
-        if (!author.value.trim() || !body.value.trim()) return;
-        const added = await call({
-          type: 'add',
-          sourceHash: state.sourceHash,
-          selection: selected,
-          author: author.value.trim(),
-          text: body.value.trim(),
-        });
+        if (!author.value.trim()) {
+          author.focus();
+          return;
+        }
+        if (suggesting && replacement.value.replace(/\s+/g, ' ').trim() === selected.text.replace(/\s+/g, ' ').trim()) {
+          notify('Change the text to suggest an edit.');
+          replacement.focus();
+          return;
+        }
+        if (!suggesting && !body.value.trim()) {
+          body.focus();
+          return;
+        }
+        const common = { sourceHash: state.sourceHash, selection: selected, author: author.value.trim() };
+        const added = await call(suggesting
+          ? { type: 'suggest', ...common, newText: replacement.value, text: body.value.trim() }
+          : { type: 'add', ...common, text: body.value.trim() });
         if (added) box.close();
       };
       const footer = document.createElement('div');
       footer.className = 'collab-comments-modal-footer';
-      footer.append(button('Cancel', () => box.close(), 'ghost'), button('Comment', submit));
-      box.append(text('h3', 'New comment'), head(author.value || '', ''));
+      footer.append(button('Cancel', () => box.close(), 'ghost'), button(suggesting ? 'Suggest' : 'Comment', submit));
+      box.append(text('h3', suggesting ? 'Suggest a change' : 'New comment'), head(author.value || '', ''));
       const quote = selectionQuote(selected.text);
       if (quote) box.append(quote);
-      box.append(author, body, footer);
+      box.append(author);
+      if (suggesting) {
+        box.append(text('label', 'Replace the selected text with:', 'collab-comments-modal-label'), replacement);
+      }
+      box.append(body, footer);
       author.addEventListener('input', () => {
         box.querySelector('.collab-comments-head').replaceWith(head(author.value || '', ''));
       });
       box.addEventListener('close', () => box.remove());
       document.body.append(box);
       box.showModal();
-      body.focus();
+      if (suggesting) {
+        replacement.focus();
+        replacement.select();
+      } else {
+        body.focus();
+      }
     };
 
     const controls = (card, comment, repliesBox) => {
@@ -821,10 +847,16 @@
       if (result.kind === 'invalid') {
         selectionTools.append(text('span', 'This selection cannot be matched to saved QMD text.', 'collab-comments-selection-note'));
       } else if (live()) {
-        selectionTools.append(button('Comment', () => {
-          hideSelectionTools();
-          modal(selected);
-        }));
+        selectionTools.append(
+          button('Comment', () => {
+            hideSelectionTools();
+            modal(selected);
+          }),
+          button('Suggest a change', () => {
+            hideSelectionTools();
+            modal(selected, 'suggestion');
+          }),
+        );
       } else {
         selectionTools.append(
           button('Comment', () => {
@@ -973,7 +1005,22 @@
       const card = document.createElement('section');
       card.className = `collab-comments-card${comment.resolved ? ' resolved' : ''}`;
       card.dataset.commentId = comment.id;
-      card.append(head(comment.author, comment.timestamp), text('p', comment.text, 'collab-comments-body'));
+      card.append(head(comment.author, comment.timestamp));
+      const suggestion = comment.suggestion;
+      if (suggestion && typeof suggestion.previousText === 'string' && typeof suggestion.newText === 'string') {
+        // The thread's text starts with a one-line summary of the change,
+        // shown here as the diff; what follows is the suggester's reason.
+        const reason = (comment.text || '').startsWith('Suggested change:')
+          ? (comment.text || '').split('\n\n').slice(1).join('\n\n')
+          : comment.text;
+        card.append(
+          text('p', 'Suggested edit', 'collab-comments-suggestion-label'),
+          changeDiff(suggestion.previousText, suggestion.newText || '(delete)'),
+        );
+        if (reason) card.append(text('p', reason, 'collab-comments-body'));
+      } else {
+        card.append(text('p', comment.text, 'collab-comments-body'));
+      }
       for (const change of Array.isArray(comment.trackedChanges) ? comment.trackedChanges : []) {
         card.append(changeDiff(change.previousText || '(empty)', change.newText || '(empty)'));
       }
