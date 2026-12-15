@@ -288,8 +288,18 @@ const checks = {
     // Clicking a card's text (not its buttons) focuses it; leaving clears the emphasis.
     await page.click(`[data-comment-id="${second.id}"] .collab-comments-body`);
     assert.deepEqual(await focused(), { id: second.id, emphasised: second.selectedText });
+    // The focused card's text is ringed, with a line drawn to the card.
+    await page.waitForTimeout(50);
+    const ink = () => page.evaluate(() => ({
+      loops: document.querySelectorAll('#collab-comments-ink .collab-comments-ink-loop').length,
+      lines: document.querySelectorAll('#collab-comments-ink .collab-comments-ink-line').length,
+    }));
+    assert.deepEqual(await ink(), { loops: 1, lines: 1 });
+    await page.mouse.move(1, 1);
     await page.click('h1');
     assert.equal((await focused()).emphasised, null);
+    await page.waitForTimeout(50);
+    assert.deepEqual(await ink(), { loops: 0, lines: 0 }, 'leaving the card clears the drawing');
     assert.deepEqual(errors, []);
     await page.close();
   },

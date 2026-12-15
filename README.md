@@ -147,7 +147,8 @@ A few things to know:
 Comments get a column of their own on the right of the page; in a narrow window they
 are listed under the document instead. Click highlighted text to see its comment, or
 a comment to see its text. You can also Tab to a comment, press `Enter` to show its
-text, and use the arrow keys to move between comments.
+text, and use the arrow keys to move between comments. While a comment is selected or
+under the mouse, its text is circled in a hand-drawn loop with a line to the comment.
 
 ## Sharing a review copy
 
