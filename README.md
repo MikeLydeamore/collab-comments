@@ -17,7 +17,7 @@ review, and bring the reviewers' comments and suggested edits back in.
 
 **Comment from a Quarto live preview, kept in sync with VS Code**
 
-![Commenting in a Quarto HTML preview while VS Code updates alongside](docs/demo/02-live-preview.gif)
+![Commenting on and suggesting an edit in a Quarto HTML preview while VS Code updates alongside](docs/demo/02-live-preview.gif)
 
 **Bring reviewer comments and tracked changes back from Word**
 

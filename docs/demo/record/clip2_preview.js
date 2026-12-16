@@ -51,7 +51,33 @@ const webview = page => page.frameLocator('iframe.webview').frameLocator('iframe
   await b.caption('Jump from the preview to the source line');
   const priya = bpage.locator('.collab-comments-card', { hasText: 'overdispersion' });
   await b.scrollTo(priya);
+  await b.hoverLoc(priya, { fy: 0.2 });
+  await sleep(1200);
   await b.clickLoc(priya.locator('button', { hasText: 'Go to source' }), { after: 2800 });
+
+  // 5. Suggest an edit from the preview, apply it in VS Code
+  await b.caption('Suggest new wording from the preview');
+  await b.scrollTo(bpage.locator('main p', { hasText: 'emergency departments' }));
+  const ed = await pageTextBox(bpage, 'for emergency departments');
+  await b.drag(ed.x1, ed.y1, ed.x2, ed.y2, 900);
+  await sleep(300);
+  await b.clickLoc(bpage.locator('.collab-comments-selection-tools button', { hasText: /^Suggest a change$/ }), { after: 700 });
+  await b.clickLoc(bpage.locator('dialog.collab-comments-modal textarea[aria-label="Replacement text"]'), { after: 200 });
+  await bpage.keyboard.press('Meta+A');
+  await b.type('for emergency departments and intensive care units', 35);
+  await sleep(200);
+  await b.clickLoc(bpage.locator('dialog.collab-comments-modal textarea:not([aria-label])'), { after: 200 });
+  await b.type('ICU beds are the tighter constraint.', 35);
+  await sleep(300);
+  await b.clickLoc(bpage.locator('dialog.collab-comments-modal button', { hasText: /^Suggest$/ }), { after: 2200 });
+  await b.hide();
+  await b.caption('Apply it in VS Code to change the QMD');
+  const scard = webview(page).locator('.collab-comments-card', { hasText: 'intensive care' });
+  await v.place(300, 500);
+  await page.mouse.move(300, 500);
+  await page.mouse.wheel(0, 240);
+  await sleep(900);
+  await v.clickLoc(scard.locator('button', { hasText: /^Apply$/ }), { after: 3000 });
   await b.caption('');
   await sleep(1200);
 
