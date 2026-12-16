@@ -107,3 +107,36 @@ html.collab-comments-stacked .collab-comments-unplaced-list { top: auto !importa
 html.collab-comments-side #collab-comments-feedback-bar { width: var(--collab-comments-tray-width, 21rem); max-width: none; box-sizing: border-box; }
 html.collab-comments-reviewing { scroll-padding-bottom: var(--collab-comments-bar-space, 0px); }
 html.collab-comments-reviewing body { padding-bottom: var(--collab-comments-bar-space, 0px); }
+
+/* The hand-drawn loop around each comment's text and the line to its card. */
+#collab-comments-ink { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 999; mix-blend-mode: multiply; }
+#collab-comments-ink path { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+#collab-comments-ink .collab-comments-ink-line { stroke-width: 1.4; }
+#collab-comments-ink .collab-comments-ink-loop, #collab-comments-ink .collab-comments-ink-line, #collab-comments-ink .collab-comments-ink-dot { opacity: .4; transition: opacity .15s; }
+#collab-comments-ink .collab-comments-ink-current :is(.collab-comments-ink-loop, .collab-comments-ink-line, .collab-comments-ink-dot) { opacity: 1; }
+/* Highlighter-pen strokes behind each comment's text; multiplied onto the page so the text stays crisp. */
+#collab-comments-ink path.collab-comments-ink-mark { stroke: none; opacity: .8; transition: opacity .15s; }
+#collab-comments-ink path.collab-comments-ink-mark-second { opacity: .45; }
+#collab-comments-ink .collab-comments-ink-current path.collab-comments-ink-mark { opacity: 1; }
+#collab-comments-ink .collab-comments-ink-current path.collab-comments-ink-mark-second { opacity: .65; }
+.collab-comments-mark-stop-active { stop-color: #ffd43b; }
+.collab-comments-mark-stop-resolved { stop-color: #b8b8b8; }
+.collab-comments-mark-stop-mine { stop-color: #74b9ff; }
+html.collab-comments-inked ::highlight(collab-comments-active),
+html.collab-comments-inked ::highlight(collab-comments-resolved),
+html.collab-comments-inked ::highlight(collab-comments-mine),
+html.collab-comments-inked ::highlight(collab-comments-focus) { background-color: transparent; }
+#collab-comments-ink g.collab-comments-ink-current path { stroke-width: 2.4; }
+#collab-comments-ink g.collab-comments-ink-current .collab-comments-ink-line { stroke-width: 1.7; }
+.collab-comments-ink-active { stroke: #c27c0e; fill: #c27c0e; }
+.collab-comments-ink-resolved { stroke: #8a8a8a; fill: #8a8a8a; }
+.collab-comments-ink-mine { stroke: #0f6cbd; fill: #0f6cbd; }
+.collab-comments-ink-draw path:not(.collab-comments-ink-mark) { stroke-dasharray: 1; animation: collab-comments-ink-draw .38s .15s ease-out backwards; }
+.collab-comments-ink-draw path.collab-comments-ink-mark { transform-box: fill-box; transform-origin: left center; animation: collab-comments-ink-swipe .2s ease-out backwards; }
+@keyframes collab-comments-ink-swipe { from { transform: scaleX(0); } }
+.collab-comments-ink-draw .collab-comments-ink-line { animation-delay: .45s; animation-duration: .25s; }
+.collab-comments-ink-draw .collab-comments-ink-dot { animation: collab-comments-ink-show .1s .7s backwards; }
+@keyframes collab-comments-ink-draw { from { stroke-dashoffset: 1; } }
+@keyframes collab-comments-ink-show { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .collab-comments-ink-draw path, .collab-comments-ink-draw .collab-comments-ink-dot { animation: none; } }
+@media print { #collab-comments-ink { display: none; } }

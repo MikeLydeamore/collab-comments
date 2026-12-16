@@ -126,7 +126,7 @@
     // ---- Document text and anchoring --------------------------------------
 
     const outputSelector = '.cell-output, .cell-output-display, .cell-output-stdout, .cell-output-stderr, .code-output';
-    const uiSelector = '#collab-comments-tray, #collab-comments-config, #collab-comments-note, #collab-comments-feedback-bar, #collab-comments-message, .collab-comments-selection-tools';
+    const uiSelector = '#collab-comments-tray, #collab-comments-ink, #collab-comments-config, #collab-comments-note, #collab-comments-feedback-bar, #collab-comments-message, .collab-comments-selection-tools';
 
     const isDocumentText = node => {
       const parent = node.parentElement;
@@ -573,6 +573,7 @@
         }
         // Let the page scroll far enough for the last card to clear the bar.
         tray.style.minHeight = barSpace ? `${end + barSpace}px` : '';
+        drawInk();
       });
     };
 
@@ -913,6 +914,240 @@
       else root.parentNode.insertBefore(banner, root);
     };
 
+    // ---- Hand-drawn pointer from a card to its text ------------------------
+
+    // Each comment's text is ringed with a pen-drawn loop, and a line runs
+    // from the loop to its card. The focused or hovered card's drawing is
+    // strongest. It lives in an SVG that ignores the pointer and sits outside
+    // the document text.
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const ink = document.createElementNS(SVG_NS, 'svg');
+    ink.id = 'collab-comments-ink';
+    ink.setAttribute('aria-hidden', 'true');
+    ink.setAttribute('focusable', 'false');
+    document.body.append(ink);
+    let inkedId = '';
+    let hoveredId = '';
+    // Comments whose drawing has already been drawn in, so a rebuilt tray
+    // does not animate them again.
+    const inkShown = new Set();
+
+    // A small seeded generator, so a comment's loop keeps its shape when the
+    // tray is rebuilt instead of wobbling on every refresh.
+    const seeded = id => {
+      let seed = [...id].reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619), 2166136261) >>> 0;
+      return () => {
+        seed = (seed + 0x6d2b79f5) >>> 0;
+        let value = seed;
+        value = Math.imul(value ^ (value >>> 15), value | 1);
+        value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+        return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+      };
+    };
+
+    // A smooth path through points (Catmull-Rom, as cubic Béziers).
+    const smoothPath = points => {
+      const fixed = value => value.toFixed(1);
+      let path = `M${fixed(points[0][0])},${fixed(points[0][1])}`;
+      for (let index = 0; index < points.length - 1; index++) {
+        const p0 = points[Math.max(0, index - 1)];
+        const p1 = points[index];
+        const p2 = points[index + 1];
+        const p3 = points[Math.min(points.length - 1, index + 2)];
+        path += ` C${fixed(p1[0] + (p2[0] - p0[0]) / 6)},${fixed(p1[1] + (p2[1] - p0[1]) / 6)}`
+          + ` ${fixed(p2[0] - (p3[0] - p1[0]) / 6)},${fixed(p2[1] - (p3[1] - p1[1]) / 6)}`
+          + ` ${fixed(p2[0])},${fixed(p2[1])}`;
+      }
+      return path;
+    };
+
+    // A loose loop around a box: it starts at the upper left, goes round
+    // slightly more than once and does not quite close, like a pen ring.
+    // Returns the path and the point on its right where the line leaves.
+    const loopAround = (box, random) => {
+      const cx = (box.left + box.right) / 2;
+      const cy = (box.top + box.bottom) / 2;
+      const rx = (box.right - box.left) / 2 * 1.08 + 10;
+      const ry = (box.bottom - box.top) / 2 * 1.3 + 7;
+      const tilt = (random() - 0.5) * 0.06;
+      const start = Math.PI * (1.05 + random() * 0.2);
+      const sweep = Math.PI * 2 + 0.35 + random() * 0.3;
+      const phase = random() * Math.PI * 2;
+      const steps = 28;
+      const points = [];
+      for (let step = 0; step <= steps; step++) {
+        const progress = step / steps;
+        const angle = start + sweep * progress;
+        const wobble = 1 + 0.035 * Math.sin(angle * 2 + phase) + (progress - 0.5) * 0.09;
+        const x = Math.cos(angle) * rx * wobble;
+        const y = Math.sin(angle) * ry * wobble;
+        points.push([cx + x * Math.cos(tilt) - y * Math.sin(tilt), cy + x * Math.sin(tilt) + y * Math.cos(tilt)]);
+      }
+      return { path: smoothPath(points), exit: [cx + rx * Math.cos(tilt), cy + rx * Math.sin(tilt)] };
+    };
+
+    // A gently bowed line from one point to another.
+    const strokeBetween = (from, to, random) => {
+      const dx = to[0] - from[0];
+      const dy = to[1] - from[1];
+      const length = Math.hypot(dx, dy) || 1;
+      const bow = Math.min(28, length * 0.08) * (random() < 0.5 ? -1 : 1);
+      const mid = [from[0] + dx / 2 - (dy / length) * bow, from[1] + dy / 2 + (dx / length) * bow];
+      return `M${from[0].toFixed(1)},${from[1].toFixed(1)} Q${mid[0].toFixed(1)},${mid[1].toFixed(1)} ${to[0].toFixed(1)},${to[1].toFixed(1)}`;
+    };
+
+    // A highlighter-pen stroke behind one line of text: chisel-slanted ends,
+    // slightly uneven edges, and a second, thinner pass a little off the
+    // first, the way a marker goes over a word twice.
+    const markerPaths = (box, random) => {
+      const height = box.bottom - box.top;
+      const jitter = scale => (random() - 0.5) * 2 * scale;
+      const swipe = (left, right, top, bottom) => {
+        const slant = height * (0.12 + random() * 0.1) * (random() < 0.5 ? -1 : 1);
+        const points = [
+          [left + slant, top + jitter(height * 0.05)],
+          [(left + right) / 2 + jitter(height * 0.4), top + jitter(height * 0.07)],
+          [right + slant + jitter(2), top + jitter(height * 0.05)],
+          [right + jitter(3), (top + bottom) / 2],
+          [right - slant + jitter(2), bottom + jitter(height * 0.05)],
+          [(left + right) / 2 + jitter(height * 0.4), bottom + jitter(height * 0.07)],
+          [left - slant, bottom + jitter(height * 0.05)],
+          [left + jitter(3), (top + bottom) / 2],
+        ];
+        return `${smoothPath([...points, points[0], points[1]])} Z`;
+      };
+      const main = swipe(box.left - 4, box.right + 4, box.top + height * 0.08, box.bottom + height * 0.02);
+      const inset = Math.min(10, (box.right - box.left) * 0.1);
+      const lift = jitter(height * 0.12);
+      const second = swipe(
+        box.left - 2 + random() * inset,
+        box.right + 2 - random() * inset,
+        box.top + height * 0.25 + lift,
+        box.bottom - height * 0.12 + lift,
+      );
+      return [main, second];
+    };
+
+    // The marker's fill: strongest at one end and fading through the middle,
+    // at a slight slant.
+    const markerFills = () => {
+      const defs = document.createElementNS(SVG_NS, 'defs');
+      for (const [tone, angle] of [['active', 50], ['resolved', 30], ['mine', 70]]) {
+        const fill = document.createElementNS(SVG_NS, 'linearGradient');
+        fill.id = `collab-comments-mark-${tone}`;
+        fill.setAttribute('gradientTransform', `rotate(${angle} .5 .5)`);
+        for (const [offset, opacity] of [['0', '.7'], ['.75', '.38'], ['1', '.62']]) {
+          const stop = document.createElementNS(SVG_NS, 'stop');
+          stop.setAttribute('offset', offset);
+          stop.setAttribute('class', `collab-comments-mark-stop-${tone}`);
+          stop.setAttribute('stop-opacity', opacity);
+          fill.append(stop);
+        }
+        defs.append(fill);
+      }
+      return defs;
+    };
+
+    const inkPath = (path, className) => {
+      const item = document.createElementNS(SVG_NS, 'path');
+      item.setAttribute('d', path);
+      item.setAttribute('pathLength', '1');
+      item.setAttribute('class', className);
+      return item;
+    };
+
+    // Draw the loop (and, beside the text, the line) for one comment.
+    const drawOne = (id, range, origin) => {
+      const card = cardFor(id);
+      if (!card) return;
+      const rects = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+      if (!rects.length) return;
+      const boxOf = items => ({
+        left: Math.min(...items.map(rect => rect.left)) - origin.left,
+        right: Math.max(...items.map(rect => rect.right)) - origin.left,
+        top: Math.min(...items.map(rect => rect.top)) - origin.top,
+        bottom: Math.max(...items.map(rect => rect.bottom)) - origin.top,
+      });
+      // Text that wraps onto a second or third line is ringed line by line,
+      // so the loops leave out the rest of those lines; anything longer is
+      // ringed as one block.
+      const lines = [];
+      for (const rect of rects) {
+        const line = lines.find(items => Math.abs(items[0].top + items[0].height / 2 - (rect.top + rect.height / 2)) < rect.height / 2);
+        if (line) line.push(rect);
+        else lines.push([rect]);
+      }
+      const boxes = lines.length <= 3 ? lines.map(boxOf) : [boxOf(rects)];
+      const random = seeded(id);
+      const tone = card.classList.contains('collab-comments-mine') ? 'mine' : card.classList.contains('resolved') ? 'resolved' : 'active';
+      const group = document.createElementNS(SVG_NS, 'g');
+      group.dataset.inkFor = id;
+      const classes = [`collab-comments-ink-${tone}`];
+      if (id === inkedId) classes.push('collab-comments-ink-current');
+      if (!inkShown.has(id)) classes.push('collab-comments-ink-draw');
+      inkShown.add(id);
+      group.setAttribute('class', classes.join(' '));
+      // Each line of the text gets its own marker stroke, however many lines.
+      for (const box of lines.map(boxOf)) {
+        for (const [index, path] of markerPaths(box, random).entries()) {
+          const mark = document.createElementNS(SVG_NS, 'path');
+          mark.setAttribute('d', path);
+          mark.setAttribute('class', `collab-comments-ink-mark${index ? ' collab-comments-ink-mark-second' : ''}`);
+          mark.style.fill = `url(#collab-comments-mark-${tone})`;
+          group.append(mark);
+        }
+      }
+      const loops = boxes.map(box => loopAround(box, random));
+      for (const loop of loops) group.append(inkPath(loop.path, 'collab-comments-ink-loop'));
+      // The line leaves from the loop that reaches furthest right.
+      const loop = loops.reduce((best, item) => (item.exit[0] > best.exit[0] ? item : best));
+      // Only beside the text: when the cards are stacked under the document
+      // a line to them would cross the whole page.
+      if (document.documentElement.classList.contains('collab-comments-side') && card.style.top) {
+        const cardBox = card.getBoundingClientRect();
+        const end = [cardBox.left - origin.left - 3, cardBox.top - origin.top + 20];
+        if (end[0] > loop.exit[0] + 12) {
+          group.append(inkPath(strokeBetween(loop.exit, end, random), 'collab-comments-ink-line'));
+          const dot = document.createElementNS(SVG_NS, 'circle');
+          dot.setAttribute('cx', end[0].toFixed(1));
+          dot.setAttribute('cy', end[1].toFixed(1));
+          dot.setAttribute('r', '2.6');
+          dot.setAttribute('class', 'collab-comments-ink-dot');
+          group.append(dot);
+        }
+      }
+      ink.append(group);
+    };
+
+    // Draw every placed comment. Cards the tray has not placed yet are
+    // skipped; layout draws again once they are.
+    const drawInk = () => {
+      ink.replaceChildren(markerFills());
+      const origin = ink.getBoundingClientRect();
+      for (const [id, range] of commentRanges) drawOne(id, range, origin);
+      // The current comment's drawing goes on top of the others.
+      const current = inkedId && ink.querySelector(`g[data-ink-for="${CSS.escape(inkedId)}"]`);
+      if (current) ink.append(current);
+      // The marker strokes stand in for the plain highlight colour.
+      document.documentElement.classList.toggle('collab-comments-inked', ink.children.length > 1);
+    };
+
+    // The card to point at: the hovered one, else the focused one.
+    const focusedCardId = () => {
+      const active = document.activeElement;
+      return (active && tray.contains(active) && active.closest('.collab-comments-card')?.dataset.commentId) || '';
+    };
+
+    const updateInk = () => {
+      const id = hoveredId || focusedCardId();
+      if (id === inkedId) return;
+      inkedId = id;
+      for (const group of ink.querySelectorAll(':scope > g')) {
+        group.classList.toggle('collab-comments-ink-current', group.dataset.inkFor === id);
+        if (group.dataset.inkFor === id) ink.append(group);
+      }
+    };
+
     // ---- Linking cards and their text --------------------------------------
 
     // Cards are focusable. A focused card's text gets a stronger highlight;
@@ -969,9 +1204,23 @@
       card.setAttribute('aria-label', `Comment by ${author}`);
       card.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown Enter');
       card.prepend(cardNav(id));
-      card.addEventListener('focusin', () => emphasise(id));
+      card.addEventListener('focusin', () => {
+        emphasise(id);
+        updateInk();
+      });
       card.addEventListener('focusout', event => {
-        if (!card.contains(event.relatedTarget)) clearEmphasis();
+        if (card.contains(event.relatedTarget)) return;
+        clearEmphasis();
+        // Focus may be moving to another card, which updates the drawing itself.
+        window.setTimeout(updateInk, 0);
+      });
+      card.addEventListener('mouseenter', () => {
+        hoveredId = id;
+        updateInk();
+      });
+      card.addEventListener('mouseleave', () => {
+        if (hoveredId === id) hoveredId = '';
+        updateInk();
       });
       card.addEventListener('click', event => {
         if (event.target.closest('button, input, textarea, a')) return;
@@ -1119,6 +1368,8 @@
         note(cards.length - mineRanges.length, unplacedCount);
       }
       restoreFocus(focus);
+      if (hoveredId && !cardFor(hoveredId)) hoveredId = '';
+      inkedId = hoveredId || focusedCardId();
       placeTray(cards.length > 0 || showUnplaced);
       layout(cards, showUnplaced ? unplaced : undefined);
       paintHighlights(activeRanges, resolvedRanges, mineRanges);
@@ -1183,6 +1434,9 @@
         } catch {
           continue;
         }
+        // Focusing the card rings its text and draws the line to it; not
+        // while text is being selected, which focus could disturb.
+        if (window.getSelection()?.isCollapsed !== false) cardFor(id)?.focus({ preventScroll: true });
         revealCard(id);
         break;
       }
